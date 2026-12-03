@@ -7,7 +7,7 @@ from typing import Callable, Optional
 import numpy as np
 import pandas as pd
 from rapidfuzz import process, fuzz
-from sqlalchemy.orm import Session, joinedload
+from sqlalchemy.orm import Session, selectinload
 
 import models, schemas
 from services import scoring
@@ -417,11 +417,11 @@ def preview_weekly_csv(
     league_db = (
         db.query(models.League)
         .options(
-            joinedload(models.League.matches),
-            joinedload(models.League.players),
-            joinedload(models.League.links).joinedload(models.LeagueLink.weeks),
-            joinedload(models.League.team_aliases),
-            joinedload(models.League.player_aliases),
+            selectinload(models.League.matches),
+            selectinload(models.League.players),
+            selectinload(models.League.links).selectinload(models.LeagueLink.weeks),
+            selectinload(models.League.team_aliases),
+            selectinload(models.League.player_aliases),
         )
         .filter(models.League.id == league_id)
         .first()
@@ -674,7 +674,7 @@ def commit_weekly_csv(
     """
     league_db = (
         db.query(models.League)
-        .options(joinedload(models.League.matches), joinedload(models.League.players))
+        .options(selectinload(models.League.matches), selectinload(models.League.players))
         .filter(models.League.id == league_id)
         .first()
     )
@@ -912,7 +912,7 @@ def handle_fix(fix_data: list[schemas.UnknownFix], league_id: int, db: Session):
     week_num = fix_data[0].week_num
     league_db = (
         db.query(models.League)
-        .options(joinedload(models.League.players))
+        .options(selectinload(models.League.players))
         .filter(models.League.id == league_id)
         .first()
     )

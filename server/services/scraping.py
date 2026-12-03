@@ -4,7 +4,7 @@ from zoneinfo import ZoneInfo
 import requests
 import json
 from sqlalchemy import func, or_
-from sqlalchemy.orm import Session, joinedload
+from sqlalchemy.orm import Session, selectinload
 import re
 import models, schemas
 import time
@@ -186,7 +186,7 @@ def refresh_all_weeks(league_id: int, db: Session):
     is_live = False
 
     league_db = (db.query(models.League)
-                    .options(joinedload(models.League.matches), joinedload(models.League.links))
+                    .options(selectinload(models.League.matches), selectinload(models.League.links))
                     .filter(models.League.id == league_id).first())
 
     # Explicitly track historical records using the hidden developer variable (fixture_week)
@@ -233,7 +233,7 @@ def save_results_for_week(fixture_week_num, league_id, db: Session):
     is_live = False
 
     league_db = (db.query(models.League)
-                    .options(joinedload(models.League.matches), joinedload(models.League.links))
+                    .options(selectinload(models.League.matches), selectinload(models.League.links))
                     .filter(models.League.id == league_id).first())
 
     # Map records cleanly using the hidden scraping variable (fixture_week)

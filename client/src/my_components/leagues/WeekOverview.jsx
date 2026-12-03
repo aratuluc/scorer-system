@@ -8,11 +8,11 @@ import {
   formatApiError,
   getEnrichedMatches,
   getGameweeks,
-  getLeague,
   getLinks,
   linkManualMatchToScraped,
   updateMatchAdmin,
 } from "@/services/api";
+import { getLeaderboardTitle } from "@/services/leaderboard_api";
 import AdminNav from "../common/AdminNav";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -311,8 +311,19 @@ function ScoreEditorPopover({ match, onSave, isPending }) {
   );
 }
 
-function LinkScrapedMatchPopover({ manualMatch, scrapedMatches, onLink }) {
+function LinkScrapedMatchPopover({ leagueId, manualMatch, onLink }) {
   const [open, setOpen] = useState(false);
+
+  const { data: enrichedMatches = [], isLoading } = useQuery({
+    queryKey: ["enrichedMatches", leagueId],
+    queryFn: () => getEnrichedMatches(leagueId),
+    enabled: open,
+  });
+
+  const scrapedMatches = useMemo(
+    () => enrichedMatches.filter((m) => !m.is_manual),
+    [enrichedMatches],
+  );
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -339,7 +350,11 @@ function LinkScrapedMatchPopover({ manualMatch, scrapedMatches, onLink }) {
             spellCheck={false}
           />
           <CommandList className="max-h-64">
-            <CommandEmpty>No Mackolik fixture found.</CommandEmpty>
+            <CommandEmpty>
+              {isLoading
+                ? "Loading Mackolik fixtures..."
+                : "No Mackolik fixture found."}
+            </CommandEmpty>
             <CommandGroup heading="Transfer predictions & multiplier into:">
               {scrapedMatches.map((m) => (
                 <CommandItem
@@ -445,6 +460,7 @@ function WeekOverview() {
   const manualAwayId = useId();
   const manualWeekId = useId();
 
+  const [activeTab, setActiveTab] = useState("gameweeks");
   const [banner, setBanner] = useState(null);
   const [compSearch, setCompSearch] = useState("");
   const [compFilter, setCompFilter] = useState("all"); // all | assigned | unassigned
@@ -456,9 +472,9 @@ function WeekOverview() {
   const [manualWeek, setManualWeek] = useState("1");
   const [manualMultiplier, setManualMultiplier] = useState(1);
 
-  const { data: league } = useQuery({
-    queryKey: ["league", id],
-    queryFn: () => getLeague(id),
+  const { data: leagueTitleData } = useQuery({
+    queryKey: ["leagueInfo", id],
+    queryFn: () => getLeaderboardTitle(id),
   });
 
   const { data: gameweeks = [], isLoading: isGwLoading } = useQuery({
@@ -469,17 +485,8 @@ function WeekOverview() {
   const { data: linkList = [], isLoading: isLinksLoading } = useQuery({
     queryKey: ["links", id],
     queryFn: () => getLinks(id),
+    enabled: activeTab === "competitions",
   });
-
-  const { data: enrichedMatches = [] } = useQuery({
-    queryKey: ["enrichedMatches", id],
-    queryFn: () => getEnrichedMatches(id),
-  });
-
-  const scrapedMatchesOnly = useMemo(
-    () => enrichedMatches.filter((m) => !m.is_manual),
-    [enrichedMatches],
-  );
 
   const maxScoredWeek = useMemo(
     () =>
@@ -599,12 +606,12 @@ function WeekOverview() {
     [gameweeks],
   );
 
-  if (isGwLoading || isLinksLoading) {
+  if (isGwLoading) {
     return (
       <div className="p-4 max-w-4xl mx-auto flex flex-col justify-center items-center h-[300px]">
         <div className="w-8 h-8 border-4 border-blue-600 border-t-transparent rounded-full animate-spin" />
         <p className="text-xs text-muted-foreground mt-4 font-semibold font-mono">
-          Loading Gameweeks and Mackolik fixtures...
+          Loading Gameweeks...
         </p>
       </div>
     );
@@ -612,11 +619,7 @@ function WeekOverview() {
 
   return (
     <div className="p-4 max-w-4xl mx-auto flex flex-col gap-5">
-      <AdminNav
-        leagueName={
-          league?.name ? `${league.name} (${league.start_year})` : ""
-        }
-      />
+      <AdminNav leagueName={leagueTitleData?.title || ""} />
 
       {banner && (
         <div
@@ -640,7 +643,11 @@ function WeekOverview() {
         </div>
       )}
 
-      <Tabs defaultValue="gameweeks" className="w-full">
+      <Tabs
+        value={activeTab}
+        onValueChange={setActiveTab}
+        className="w-full"
+      >
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-3 rounded-xl border border-border shadow-xs">
           <TabsList
             variant="line"
@@ -659,7 +666,12 @@ function WeekOverview() {
               className="px-3 py-1.5 text-xs font-bold flex items-center gap-1.5"
             >
               <Calendar className="w-3.5 h-3.5 text-slate-600" />
-              <span>Mackolik Competitions ({linkList.length})</span>
+              <span>
+                Mackolik Competitions
+                {activeTab === "competitions" && !isLinksLoading
+                  ? ` (${linkList.length})`
+                  : ""}
+              </span>
             </TabsTrigger>
           </TabsList>
 
@@ -840,19 +852,18 @@ function WeekOverview() {
                                 />
                               )}
 
-                              {match.is_manual &&
-                                scrapedMatchesOnly.length > 0 && (
-                                  <LinkScrapedMatchPopover
-                                    manualMatch={match}
-                                    scrapedMatches={scrapedMatchesOnly}
-                                    onLink={(manualId, targetId) =>
-                                      linkManualMutation.mutate({
-                                        manualId,
-                                        targetId,
-                                      })
-                                    }
-                                  />
-                                )}
+                              {match.is_manual && (
+                                <LinkScrapedMatchPopover
+                                  leagueId={id}
+                                  manualMatch={match}
+                                  onLink={(manualId, targetId) =>
+                                    linkManualMutation.mutate({
+                                      manualId,
+                                      targetId,
+                                    })
+                                  }
+                                />
+                              )}
 
                               {match.is_manual ? (
                                 <button
@@ -956,7 +967,14 @@ function WeekOverview() {
               </div>
             </search>
 
-            {linkList.length === 0 ? (
+            {isLinksLoading ? (
+              <div className="flex flex-col items-center justify-center p-10 bg-white rounded-xl border border-border">
+                <div className="w-6 h-6 border-3 border-blue-600 border-t-transparent rounded-full animate-spin" />
+                <p className="text-xs text-muted-foreground mt-3 font-mono">
+                  Loading Mackolik competition fixtures...
+                </p>
+              </div>
+            ) : linkList.length === 0 ? (
               <div className="text-center p-10 bg-white rounded-xl border border-border text-muted-foreground text-xs shadow-xs">
                 No Mackolik competitions synced yet. Configure sources and run
                 sync on the Scraping &amp; Control tab.

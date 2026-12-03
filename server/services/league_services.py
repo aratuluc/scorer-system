@@ -2,7 +2,8 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 from collections import defaultdict
 from typing import Optional
-from sqlalchemy.orm import Session, joinedload
+from sqlalchemy import func
+from sqlalchemy.orm import Session, selectinload
 from fastapi import HTTPException
 
 import models, schemas
@@ -64,52 +65,91 @@ def handle_unset_fix(league_id: int, db: Session, payload: dict):
     return {"fixed": len(new_real_predictions), "affected_weeks": sorted(affected_weeks)}
 
 
-def _build_week_alias_map(league_db: models.League) -> dict[int, str]:
-    week_alias_map: dict[int, str] = {}
-    for link in league_db.links:
-        label = link.alias or link.link
-        for w in link.weeks:
-            week_alias_map[w.id] = label
-    return week_alias_map
+def _fetch_week_alias_map(league_id: int, db: Session) -> dict[int, str]:
+    rows = (
+        db.query(models.Week.id, models.LeagueLink.alias, models.LeagueLink.link)
+        .join(models.LeagueLink, models.Week.league_link_id == models.LeagueLink.id)
+        .filter(models.LeagueLink.league_id == league_id)
+        .all()
+    )
+    return {w_id: (alias or link) for w_id, alias, link in rows}
 
 
 def get_gameweeks_summary(league_id: int, db: Session) -> list[schemas.GameweekSummary]:
-    league_db = (
-        db.query(models.League)
-        .options(
-            joinedload(models.League.players),
-            joinedload(models.League.links).joinedload(models.LeagueLink.weeks),
-            joinedload(models.League.matches).joinedload(models.Match.predictions),
-        )
-        .filter(models.League.id == league_id)
-        .first()
-    )
-    if not league_db:
+    exists = db.query(models.League.id).filter(models.League.id == league_id).first()
+    if not exists:
         raise HTTPException(404, "League not found")
 
-    week_alias_map = _build_week_alias_map(league_db)
-    total_players = len(league_db.players)
-    valid_player_ids = {p.id for p in league_db.players}
+    total_players = (
+        db.query(func.count(models.Player.id))
+        .filter(models.Player.league_id == league_id)
+        .scalar()
+        or 0
+    )
+
+    scored_matches = (
+        db.query(models.Match)
+        .filter(
+            models.Match.league_id == league_id,
+            models.Match.scored_week.isnot(None),
+            models.Match.scored_week > 0,
+        )
+        .order_by(models.Match.scored_week.asc(), models.Match.kickoff_time.asc(), models.Match.id.asc())
+        .all()
+    )
+    if not scored_matches:
+        return []
+
+    week_alias_map = _fetch_week_alias_map(league_id, db)
+
+    # Pure SQL GROUP BY counts instead of hydrating thousands of Prediction ORM rows
+    match_pred_rows = (
+        db.query(
+            models.Prediction.match_id,
+            func.count(func.distinct(models.Prediction.player_id)),
+        )
+        .join(models.Match, models.Prediction.match_id == models.Match.id)
+        .join(models.Player, models.Prediction.player_id == models.Player.id)
+        .filter(
+            models.Match.league_id == league_id,
+            models.Player.league_id == league_id,
+            models.Match.scored_week > 0,
+        )
+        .group_by(models.Prediction.match_id)
+        .all()
+    )
+    pred_count_by_match = {m_id: cnt for m_id, cnt in match_pred_rows}
+
+    week_pred_rows = (
+        db.query(
+            models.Match.scored_week,
+            func.count(func.distinct(models.Prediction.player_id)),
+        )
+        .join(models.Prediction, models.Prediction.match_id == models.Match.id)
+        .join(models.Player, models.Prediction.player_id == models.Player.id)
+        .filter(
+            models.Match.league_id == league_id,
+            models.Player.league_id == league_id,
+            models.Match.scored_week > 0,
+        )
+        .group_by(models.Match.scored_week)
+        .all()
+    )
+    pred_count_by_week = {w_num: cnt for w_num, cnt in week_pred_rows}
 
     grouped: dict[int, list[models.Match]] = defaultdict(list)
-    for m in league_db.matches:
-        if m.scored_week is not None and m.scored_week > 0:
-            grouped[m.scored_week].append(m)
+    for m in scored_matches:
+        grouped[m.scored_week].append(m)
 
     summaries: list[schemas.GameweekSummary] = []
     for week_num in sorted(grouped.keys()):
-        week_matches = sorted(grouped[week_num], key=lambda x: (x.kickoff_time, x.id))
-        week_player_ids = set()
         match_infos: list[schemas.GameweekMatchInfo] = []
-
-        for m in week_matches:
-            pred_pids = {p.player_id for p in m.predictions if p.player_id in valid_player_ids}
-            week_player_ids.update(pred_pids)
+        for m in grouped[week_num]:
             base_info = csv_handler.build_candidate_match_info(m, week_alias_map)
             match_infos.append(
                 schemas.GameweekMatchInfo(
                     **base_info.model_dump(),
-                    prediction_count=len(pred_pids),
+                    prediction_count=pred_count_by_match.get(m.id, 0),
                     total_players=total_players,
                 )
             )
@@ -118,7 +158,7 @@ def get_gameweeks_summary(league_id: int, db: Session) -> list[schemas.GameweekS
             schemas.GameweekSummary(
                 week_num=week_num,
                 matches=match_infos,
-                players_predicted_count=len(week_player_ids),
+                players_predicted_count=pred_count_by_week.get(week_num, 0),
                 total_players=total_players,
             )
         )
@@ -127,35 +167,52 @@ def get_gameweeks_summary(league_id: int, db: Session) -> list[schemas.GameweekS
 
 
 def get_enriched_matches(league_id: int, db: Session) -> list[schemas.GameweekMatchInfo]:
-    league_db = (
-        db.query(models.League)
-        .options(
-            joinedload(models.League.players),
-            joinedload(models.League.links).joinedload(models.LeagueLink.weeks),
-            joinedload(models.League.matches).joinedload(models.Match.predictions),
-        )
-        .filter(models.League.id == league_id)
-        .first()
-    )
-    if not league_db:
+    exists = db.query(models.League.id).filter(models.League.id == league_id).first()
+    if not exists:
         raise HTTPException(404, "League not found")
 
-    week_alias_map = _build_week_alias_map(league_db)
-    total_players = len(league_db.players)
-    valid_player_ids = {p.id for p in league_db.players}
+    total_players = (
+        db.query(func.count(models.Player.id))
+        .filter(models.Player.league_id == league_id)
+        .scalar()
+        or 0
+    )
 
-    enriched = []
-    for m in sorted(league_db.matches, key=lambda x: (x.kickoff_time, x.id)):
-        pred_pids = {p.player_id for p in m.predictions if p.player_id in valid_player_ids}
-        base_info = csv_handler.build_candidate_match_info(m, week_alias_map)
-        enriched.append(
-            schemas.GameweekMatchInfo(
-                **base_info.model_dump(),
-                prediction_count=len(pred_pids),
-                total_players=total_players,
-            )
+    matches = (
+        db.query(models.Match)
+        .filter(models.Match.league_id == league_id)
+        .order_by(models.Match.kickoff_time.asc(), models.Match.id.asc())
+        .all()
+    )
+    if not matches:
+        return []
+
+    week_alias_map = _fetch_week_alias_map(league_id, db)
+
+    match_pred_rows = (
+        db.query(
+            models.Prediction.match_id,
+            func.count(func.distinct(models.Prediction.player_id)),
         )
-    return enriched
+        .join(models.Match, models.Prediction.match_id == models.Match.id)
+        .join(models.Player, models.Prediction.player_id == models.Player.id)
+        .filter(
+            models.Match.league_id == league_id,
+            models.Player.league_id == league_id,
+        )
+        .group_by(models.Prediction.match_id)
+        .all()
+    )
+    pred_count_by_match = {m_id: cnt for m_id, cnt in match_pred_rows}
+
+    return [
+        schemas.GameweekMatchInfo(
+            **csv_handler.build_candidate_match_info(m, week_alias_map).model_dump(),
+            prediction_count=pred_count_by_match.get(m.id, 0),
+            total_players=total_players,
+        )
+        for m in matches
+    ]
 
 
 def create_manual_match(
@@ -283,13 +340,13 @@ def link_manual_match_to_scraped(
 
     manual_match = (
         db.query(models.Match)
-        .options(joinedload(models.Match.predictions))
+        .options(selectinload(models.Match.predictions))
         .filter(models.Match.id == manual_id, models.Match.league_id == league_id)
         .first()
     )
     target_match = (
         db.query(models.Match)
-        .options(joinedload(models.Match.predictions))
+        .options(selectinload(models.Match.predictions))
         .filter(models.Match.id == target_id, models.Match.league_id == league_id)
         .first()
     )
@@ -340,14 +397,14 @@ def autofill_predictions_scoped(
     req = payload or schemas.AutofillRequest()
     league_db = (
         db.query(models.League)
-        .options(joinedload(models.League.players))
+        .options(selectinload(models.League.players))
         .filter(models.League.id == league_id)
         .first()
     )
     if not league_db:
         raise HTTPException(404, "League not found")
 
-    query = db.query(models.Match).options(joinedload(models.Match.predictions)).filter(
+    query = db.query(models.Match).options(selectinload(models.Match.predictions)).filter(
         models.Match.league_id == league_id
     )
 
@@ -403,13 +460,13 @@ def merge_players(
 
     source = (
         db.query(models.Player)
-        .options(joinedload(models.Player.predictions))
+        .options(selectinload(models.Player.predictions))
         .filter(models.Player.id == source_id, models.Player.league_id == league_id)
         .first()
     )
     target = (
         db.query(models.Player)
-        .options(joinedload(models.Player.predictions))
+        .options(selectinload(models.Player.predictions))
         .filter(models.Player.id == payload.target_player_id, models.Player.league_id == league_id)
         .first()
     )

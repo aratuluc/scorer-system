@@ -1,7 +1,7 @@
 from services import leaderboard_services, scraping, csv_handler, scoring, security, league_services
 from database import engine, get_db
 from fastapi import APIRouter, BackgroundTasks, Body, Query, UploadFile, File, HTTPException, Depends, responses
-from sqlalchemy.orm import Session, joinedload
+from sqlalchemy.orm import Session, joinedload, selectinload
 from typing import Optional
 import pandas as pd
 import io
@@ -21,11 +21,28 @@ def create_league(league: schemas.LeagueCreate, db: Session = Depends(get_db)):
 
 @router.get("/", response_model=list[schemas.League])
 def get_leagues(db: Session = Depends(get_db)):
-    return db.query(models.League).all()
+    return (
+        db.query(models.League)
+        .options(
+            selectinload(models.League.matches),
+            selectinload(models.League.players),
+            selectinload(models.League.links).selectinload(models.LeagueLink.weeks).selectinload(models.Week.matches),
+        )
+        .all()
+    )
 
 @router.get("/{league_id}", response_model=schemas.League)
 def get_league(league_id: int, db: Session = Depends(get_db)):
-    league =  db.query(models.League).filter_by(id=league_id).first()
+    league = (
+        db.query(models.League)
+        .options(
+            selectinload(models.League.matches),
+            selectinload(models.League.players),
+            selectinload(models.League.links).selectinload(models.LeagueLink.weeks).selectinload(models.Week.matches),
+        )
+        .filter_by(id=league_id)
+        .first()
+    )
     if not league:
         raise HTTPException(404, "No league found!")
     return league
@@ -43,7 +60,14 @@ def update_league(league_id: int, league: schemas.LeagueUpdate, db: Session = De
 
 @router.get("/{league_id}/links", response_model=list[schemas.LinkResponse])
 def get_links_for_league(league_id:int, db: Session = Depends(get_db)):
-    return db.query(models.LeagueLink).filter_by(league_id=league_id).all()
+    return (
+        db.query(models.LeagueLink)
+        .options(
+            selectinload(models.LeagueLink.weeks).selectinload(models.Week.matches)
+        )
+        .filter_by(league_id=league_id)
+        .all()
+    )
 
 @router.post("/{league_id}/links", response_model=schemas.LinkResponse)
 def add_link_to_league(league_id: int, link: schemas.LinkCreate, db: Session = Depends(get_db)):
