@@ -6,6 +6,30 @@ export const api = axios.create({
   baseURL: API_URL, // Your FastAPI URL
 });
 
+export const formatApiError = (err, fallback = "Something went wrong.") => {
+  const detail = err?.response?.data?.detail;
+  if (typeof detail === "string" && detail.trim()) {
+    return detail;
+  }
+  if (Array.isArray(detail) && detail.length > 0) {
+    return detail
+      .map((item) => {
+        if (typeof item === "string") return item;
+        const loc = Array.isArray(item?.loc) ? item.loc.join(".") : "";
+        const msg = item?.msg || JSON.stringify(item);
+        return loc ? `${loc}: ${msg}` : msg;
+      })
+      .join(" | ");
+  }
+  if (detail && typeof detail === "object") {
+    return JSON.stringify(detail);
+  }
+  if (typeof err?.message === "string" && err.message.trim()) {
+    return err.message;
+  }
+  return fallback;
+};
+
 api.interceptors.request.use((config) => {
   const adminToken = localStorage.getItem("adminToken");
 
@@ -127,8 +151,11 @@ export const fetchAllScores = async (league_id) => {
   return response.data;
 };
 
-export const autofillPredictionsAPI = async (league_id) => {
-  const response = await api.post(`/leagues/${league_id}/predictions:autofill`);
+export const autofillPredictionsAPI = async (league_id, payload = null) => {
+  const response = await api.post(
+    `/leagues/${league_id}/predictions:autofill`,
+    payload,
+  );
   return response.data;
 };
 
@@ -222,6 +249,114 @@ export const uploadCustomBetsCSV = async (league_id, fileObject) => {
   });
   return response.data;
 };
+
+// === UPLOAD PREVIEW & COMMIT ===
+
+export const previewLeagueCSV = async (leagueId, weekNum, fileObject) => {
+  const formData = new FormData();
+  formData.append("file", fileObject);
+  const response = await api.post(
+    `/leagues/${leagueId}/upload/preview`,
+    formData,
+    {
+      params: { week_num: Number(weekNum) },
+      headers: {
+        "Content-Type": "multipart/form-data",
+      },
+    },
+  );
+  return response.data;
+};
+
+export const commitLeagueCSV = async (leagueId, payload) => {
+  const response = await api.post(`/leagues/${leagueId}/upload/commit`, payload);
+  return response.data;
+};
+
+// === GAMEWEEKS & MATCH ADMIN ===
+
+export const getGameweeks = async (leagueId) => {
+  const response = await api.get(`/leagues/${leagueId}/gameweeks`);
+  return response.data;
+};
+
+export const getEnrichedMatches = async (leagueId) => {
+  const response = await api.get(`/leagues/${leagueId}/matches/enriched`);
+  return response.data;
+};
+
+export const createManualMatch = async (leagueId, payload) => {
+  const response = await api.post(`/leagues/${leagueId}/matches/manual`, payload);
+  return response.data;
+};
+
+export const updateMatchAdmin = async (leagueId, matchId, payload) => {
+  const response = await api.patch(
+    `/leagues/${leagueId}/matches/${matchId}`,
+    payload,
+  );
+  return response.data;
+};
+
+export const deleteManualMatch = async (leagueId, matchId) => {
+  const response = await api.delete(`/leagues/${leagueId}/matches/${matchId}`);
+  return response.data;
+};
+
+export const linkManualMatchToScraped = async (leagueId, manualId, targetId) => {
+  const response = await api.post(
+    `/leagues/${leagueId}/matches/${manualId}/link/${targetId}`,
+  );
+  return response.data;
+};
+
+// === ALIASES & PLAYER MERGE ===
+
+export const getTeamAliases = async (leagueId) => {
+  const response = await api.get(`/leagues/${leagueId}/team-aliases`);
+  return response.data;
+};
+
+export const addTeamAlias = async (leagueId, payload) => {
+  const response = await api.post(`/leagues/${leagueId}/team-aliases`, payload);
+  return response.data;
+};
+
+export const deleteTeamAlias = async (leagueId, aliasId) => {
+  const response = await api.delete(
+    `/leagues/${leagueId}/team-aliases/${aliasId}`,
+  );
+  return response.data;
+};
+
+export const getPlayerAliases = async (leagueId) => {
+  const response = await api.get(`/leagues/${leagueId}/player-aliases`);
+  return response.data;
+};
+
+export const addPlayerAlias = async (leagueId, payload) => {
+  const response = await api.post(
+    `/leagues/${leagueId}/player-aliases`,
+    payload,
+  );
+  return response.data;
+};
+
+export const deletePlayerAlias = async (leagueId, aliasId) => {
+  const response = await api.delete(
+    `/leagues/${leagueId}/player-aliases/${aliasId}`,
+  );
+  return response.data;
+};
+
+export const mergePlayer = async (leagueId, sourcePlayerId, payload) => {
+  const response = await api.post(
+    `/leagues/${leagueId}/players/${sourcePlayerId}/merge`,
+    payload,
+  );
+  return response.data;
+};
+
 
 
 

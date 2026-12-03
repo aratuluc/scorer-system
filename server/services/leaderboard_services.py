@@ -295,10 +295,24 @@ def rebuild_leaderboard_cache_wrapper(league_id: int, week: int):
         print(f"Background task started for league {league_id}, week {week}")
         
         rebuild_leaderboard_cache(db, league_id, week)
+        if week > 0:
+            rebuild_leaderboard_cache(db, league_id, 0)
         
         print("Background task finished successfully!")
     except Exception as e:
         print(f"Background task failed with error: {e}")
+    finally:
+        db.close()
+
+def rebuild_weeks_and_overall_wrapper(league_id: int, weeks: list[int]):
+    db = SessionLocal()
+    try:
+        clean_weeks = sorted({w for w in weeks if w and w > 0})
+        for w in clean_weeks:
+            rebuild_leaderboard_cache(db, league_id, w)
+        rebuild_leaderboard_cache(db, league_id, 0)
+    except Exception as e:
+        print(f"Targeted weeks rebuild failed: {e}")
     finally:
         db.close()
 

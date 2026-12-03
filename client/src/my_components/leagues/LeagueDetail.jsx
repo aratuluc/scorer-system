@@ -1,19 +1,17 @@
-import { useEffect, useState } from "react";
-import { useParams, Link } from "react-router-dom";
+import { useState } from "react";
+import { useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  getLinks,
   getLeague,
   getMatches,
   sendUnsetFix,
   getStagingMatches,
 } from "../../services/api";
 import { Button } from "@/components/ui/button";
-import Header from "../common/Header";
 import AdminNav from "../common/AdminNav";
 import CsvUploader from "../prediction-upload/CsvUploader";
+import AliasesCard from "./AliasesCard";
 import PlayerList from "../player/PlayerList";
-import Accordion from "../common/Accordion";
 import { Spinner } from "@/components/ui/spinner";
 import {
   Card,
@@ -33,78 +31,64 @@ import {
 function LeagueDetail() {
   const { id } = useParams();
   const queryClient = useQueryClient();
-
-  const [links, setLinks] = useState([]);
-  const [league, setLeague] = useState([]);
   const [refreshKey, setRefreshKey] = useState(0);
 
-  // 1. Fetch Staging Matches
-  const { data: stagingMatches = [], isLoading: isStagingLoading } = useQuery({
+  const { data: league } = useQuery({
+    queryKey: ["league", id],
+    queryFn: () => getLeague(id),
+  });
+
+  // Legacy Staging Matches (only displayed if old unaligned records exist)
+  const { data: stagingMatches = [] } = useQuery({
     queryKey: ["stagingMatches", id],
     queryFn: () => getStagingMatches(id),
   });
 
-  // 2. Fetch All Matches and filter down to Unset Matches
   const { data: unsetMatches = [] } = useQuery({
-    queryKey: ["matches", id],
+    queryKey: ["matches", id, "unset"],
     queryFn: () => getMatches(id, true, 0),
+    enabled: stagingMatches.length > 0,
   });
-  // 3. Mutation to submit fixes and clear state automatically
+
   const fixMutation = useMutation({
     mutationFn: (payload) => sendUnsetFix(id, payload),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["stagingMatches", id] });
       queryClient.invalidateQueries({ queryKey: ["matches", id] });
+      queryClient.invalidateQueries({ queryKey: ["gameweeks", id] });
     },
   });
 
-  // Legacy state fetches
-  useEffect(() => {
-    getLinks(id)
-      .then(setLinks)
-      .catch((err) => console.log(err));
-  }, [id]);
-
-  useEffect(() => {
-    getLeague(id)
-      .then(setLeague)
-      .catch((err) => console.error(err));
-  }, [id]);
-
   const refreshPlayers = () => {
     setRefreshKey((a) => a + 1);
+    queryClient.invalidateQueries({ queryKey: ["players", id] });
+    queryClient.invalidateQueries({ queryKey: ["league", id] });
   };
 
   return (
-    <div className="p-4">
-      <AdminNav leagueName={league.name ? `${league.name} (${league.start_year})` : ""} />
+    <div className="p-4 max-w-4xl mx-auto flex flex-col gap-6">
+      <AdminNav
+        leagueName={
+          league?.name ? `${league.name} (${league.start_year})` : ""
+        }
+      />
 
-      <div className="mt-4">
-        <CsvUploader refreshPlayers={refreshPlayers} />
-      </div>
+      <CsvUploader refreshPlayers={refreshPlayers} />
 
-      {/* Staging Matches Card Section */}
-      <div className="mt-8">
-        {isStagingLoading ? (
-          <div className="flex justify-center p-4">
-            <Spinner />
-          </div>
-        ) : (
-          <StagingMatchesCard
-            stagingMatches={stagingMatches}
-            unsetMatches={unsetMatches}
-            fixMutation={fixMutation}
-          />
-        )}
-      </div>
+      <AliasesCard
+        leagueId={id}
+        canonicalTeams={league?.team_map || []}
+      />
 
-      <div className="mt-8 border-t pt-4">
-        <Accordion title={"Players"}>
-          <div className="px-4">
-            <PlayerList league_id={id} key={refreshKey} />
-          </div>
-        </Accordion>
-      </div>
+      {stagingMatches.length > 0 && (
+        <StagingMatchesCard
+          stagingMatches={stagingMatches}
+          unsetMatches={unsetMatches}
+          fixMutation={fixMutation}
+        />
+      )}
+
+      <PlayerList league_id={id} refreshKey={refreshKey} />
     </div>
   );
 }
@@ -124,19 +108,20 @@ export function StagingMatchesCard({
   };
 
   return (
-    <Card>
+    <Card className="border-amber-200 bg-amber-50/20">
       <CardHeader>
         <div className="flex justify-between items-center w-full p-2">
           <div>
-            <CardTitle>Staging Matches</CardTitle>
-            <CardDescription>
-              {stagingMatches.length > 0
-                ? `There are ${stagingMatches.length} staging matches requiring alignment`
-                : "No unmatched staging records found."}
+            <CardTitle className="text-sm font-bold">
+              Legacy Staging Matches ({stagingMatches.length})
+            </CardTitle>
+            <CardDescription className="text-xs">
+              Align remaining legacy staging matches to database fixtures.
             </CardDescription>
           </div>
 
           <Button
+            type="button"
             onClick={() => fixMutation.mutate(fixes)}
             disabled={Object.keys(fixes).length === 0 || fixMutation.isPending}
           >
@@ -146,7 +131,7 @@ export function StagingMatchesCard({
         </div>
       </CardHeader>
 
-      <CardContent className="divide-y border-t mt-2">
+      <CardContent className="divide-y border-t mt-2 bg-white">
         {stagingMatches.map((match) => (
           <div
             className="flex justify-between items-center py-3 px-1"

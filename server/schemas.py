@@ -52,6 +52,7 @@ class Match(MatchBase):
     home_score: Optional[int] = None
     away_score: Optional[int] = None
     scored_week: Optional[int] = None
+    multiplier: int = 1
     status: Status
     kickoff_time: datetime
     is_live: bool
@@ -101,7 +102,7 @@ class Prediction(PredictionBase):
             return self.points
         if self.match.home_score is None or self.match.away_score is None:
             return 0
-        return scoring.evaluate_score(self.match.home_score, self.match.away_score, self.home_pred, self.away_pred)
+        return scoring.evaluate_score(self.match.home_score, self.match.away_score, self.home_pred, self.away_pred) * self.match.multiplier
     
 class DisplayPrediction(PredictionBase):
     id: int
@@ -225,6 +226,150 @@ class CustomBetUpdate(BaseModel):
     title: str
     result: Optional[str] = None
     predictions: List[CustomPredictionBase]
+
+#=== ALIASES ===
+
+class TeamAliasCreate(BaseModel):
+    alias: str
+    canonical_name: str
+
+class TeamAliasResponse(BaseModel):
+    id: int
+    league_id: int
+    alias: str
+    normalized_alias: str
+    canonical_name: str
+
+    model_config = {"from_attributes": True}
+
+class PlayerAliasCreate(BaseModel):
+    alias: str
+    player_id: int
+
+class PlayerAliasResponse(BaseModel):
+    id: int
+    league_id: int
+    player_id: int
+    player_name: Optional[str] = None
+    alias: str
+    normalized_alias: str
+
+    model_config = {"from_attributes": True}
+
+#=== UPLOAD PREVIEW & COMMIT ===
+
+class CandidateMatchInfo(BaseModel):
+    id: int
+    home_team: str
+    away_team: str
+    fixture_week: int
+    scored_week: Optional[int] = None
+    kickoff_time: datetime
+    status: Status
+    home_score: Optional[int] = None
+    away_score: Optional[int] = None
+    multiplier: int = 1
+    competition_alias: Optional[str] = None
+    is_manual: bool = False
+
+class CsvMatchPreview(BaseModel):
+    column_key: str
+    raw_home: Optional[str] = None
+    raw_away: Optional[str] = None
+    resolved_home: Optional[str] = None
+    resolved_away: Optional[str] = None
+    home_resolution: str = "unmatched"
+    away_resolution: str = "unmatched"
+    status: str
+    suggested_match_id: Optional[int] = None
+    suggested_multiplier: int = 1
+    candidate_matches: List[CandidateMatchInfo] = []
+
+class CsvPlayerPreview(BaseModel):
+    row_index: int
+    raw_name: str
+    status: str
+    suggested_player_id: Optional[int] = None
+    suggested_player_name: Optional[str] = None
+    duplicate_submission: bool = False
+    predictions: dict[str, Optional[str]] = {}
+    invalid_cells: List[str] = []
+
+class CsvUploadPreviewResponse(BaseModel):
+    week_num: int
+    name_column: str
+    matches: List[CsvMatchPreview]
+    all_league_matches: List[CandidateMatchInfo]
+    players: List[CsvPlayerPreview]
+    valid_predictions_count: int
+    warnings: List[str] = []
+
+class CommitMatchMapping(BaseModel):
+    column_key: str
+    action: str  # "map" | "manual" | "skip"
+    match_id: Optional[int] = None
+    manual_home: Optional[str] = None
+    manual_away: Optional[str] = None
+    multiplier: int = 1
+    save_team_aliases: bool = True
+    raw_home: Optional[str] = None
+    raw_away: Optional[str] = None
+
+class CommitPlayerMapping(BaseModel):
+    raw_name: str
+    action: str  # "existing" | "create" | "skip"
+    player_id: Optional[int] = None
+    new_name: Optional[str] = None
+    save_player_alias: bool = True
+    predictions: dict[str, Optional[str]] = {}
+
+class CsvUploadCommitRequest(BaseModel):
+    week_num: int
+    matches: List[CommitMatchMapping]
+    players: List[CommitPlayerMapping]
+
+#=== GAMEWEEKS & MATCH ADMIN ===
+
+class GameweekMatchInfo(CandidateMatchInfo):
+    prediction_count: int = 0
+    total_players: int = 0
+
+class GameweekSummary(BaseModel):
+    week_num: int
+    matches: List[GameweekMatchInfo]
+    players_predicted_count: int
+    total_players: int
+
+class ManualMatchCreate(BaseModel):
+    home_team: str
+    away_team: str
+    scored_week: Optional[int] = None
+    multiplier: int = 1
+    kickoff_time: Optional[datetime] = None
+    home_score: Optional[int] = None
+    away_score: Optional[int] = None
+    status: Status = Status.NS
+
+class MatchAdminUpdate(BaseModel):
+    scored_week: Optional[int] = None
+    clear_scored_week: bool = False
+    multiplier: Optional[int] = None
+    home_score: Optional[int] = None
+    away_score: Optional[int] = None
+    clear_score: bool = False
+    status: Optional[Status] = None
+    home_team: Optional[str] = None
+    away_team: Optional[str] = None
+
+class AutofillRequest(BaseModel):
+    scored_week: Optional[int] = None
+    match_id: Optional[int] = None
+    home_pred: int = 4
+    away_pred: int = 4
+
+class PlayerMergeRequest(BaseModel):
+    target_player_id: int
+    save_alias: bool = True
 
 League.model_rebuild()
 Match.model_rebuild()

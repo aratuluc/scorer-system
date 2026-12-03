@@ -1,6 +1,6 @@
 from typing import List
 from typing import Optional
-from sqlalchemy import Boolean, ForeignKey, String, true, Index, text
+from sqlalchemy import Boolean, ForeignKey, String, UniqueConstraint, true, Index, text
 from database import Base
 from sqlalchemy.orm import Mapped
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
@@ -31,6 +31,12 @@ class League(Base):
     players: Mapped[List["Player"]] = relationship("Player", back_populates="league")
     is_active_for_scraping: Mapped[bool] = False
     custom_bets: Mapped[List["CustomBet"]] = relationship(
+        back_populates="league", cascade="all, delete-orphan"
+    )
+    team_aliases: Mapped[List["TeamAlias"]] = relationship(
+        back_populates="league", cascade="all, delete-orphan"
+    )
+    player_aliases: Mapped[List["PlayerAlias"]] = relationship(
         back_populates="league", cascade="all, delete-orphan"
     )
 
@@ -189,4 +195,33 @@ class CustomPrediction(Base):
     points: Mapped[Optional[int]] = mapped_column(default=0, nullable=True)
 
     custom_bet: Mapped["CustomBet"] = relationship(back_populates="predictions")
+    player: Mapped["Player"] = relationship()
+
+
+class TeamAlias(Base):
+    __tablename__ = "team_alias"
+    __table_args__ = (
+        UniqueConstraint("league_id", "normalized_alias", name="uq_team_alias_league_norm"),
+    )
+    id: Mapped[int] = mapped_column(primary_key=True)
+    league_id: Mapped[int] = mapped_column(ForeignKey("league.id", ondelete="CASCADE"), index=True)
+    alias: Mapped[str] = mapped_column(String(80))
+    normalized_alias: Mapped[str] = mapped_column(String(80), index=True)
+    canonical_name: Mapped[str] = mapped_column(String(80))
+
+    league: Mapped["League"] = relationship(back_populates="team_aliases")
+
+
+class PlayerAlias(Base):
+    __tablename__ = "player_alias"
+    __table_args__ = (
+        UniqueConstraint("league_id", "normalized_alias", name="uq_player_alias_league_norm"),
+    )
+    id: Mapped[int] = mapped_column(primary_key=True)
+    league_id: Mapped[int] = mapped_column(ForeignKey("league.id", ondelete="CASCADE"), index=True)
+    player_id: Mapped[int] = mapped_column(ForeignKey("player.id", ondelete="CASCADE"), index=True)
+    alias: Mapped[str] = mapped_column(String(80))
+    normalized_alias: Mapped[str] = mapped_column(String(80), index=True)
+
+    league: Mapped["League"] = relationship(back_populates="player_aliases")
     player: Mapped["Player"] = relationship()

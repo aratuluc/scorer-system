@@ -1,7 +1,8 @@
 from services import leaderboard_services, scraping, csv_handler, scoring, security, league_services
 from database import engine, get_db
-from fastapi import APIRouter, BackgroundTasks, UploadFile, File, HTTPException, Depends, responses
+from fastapi import APIRouter, BackgroundTasks, Body, Query, UploadFile, File, HTTPException, Depends, responses
 from sqlalchemy.orm import Session, joinedload
+from typing import Optional
 import pandas as pd
 import io
 import models, schemas, database, requests
@@ -69,6 +70,48 @@ def delete_link(link_id: int, db:Session = Depends(get_db)):
     db.commit()
     return {"ok": True}
 
+@router.post("/{league_id}/upload/preview", response_model=schemas.CsvUploadPreviewResponse)
+async def preview_weekly_csv_upload(
+    league_id: int,
+    week_num: int = Query(..., ge=1),
+    file: UploadFile = File(...),
+    db: Session = Depends(get_db),
+):
+    if not file.filename.lower().endswith(".csv"):
+        raise HTTPException(status_code=400, detail="File must be a CSV")
+
+    contents = await file.read()
+    try:
+        df = pd.read_csv(io.BytesIO(contents), encoding="utf-8-sig")
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f"Could not parse CSV: {str(e)}")
+
+    try:
+        return csv_handler.preview_weekly_csv(db, league_id, df, week_num)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@router.post("/{league_id}/upload/commit")
+async def commit_weekly_csv_upload(
+    league_id: int,
+    payload: schemas.CsvUploadCommitRequest,
+    background_tasks: BackgroundTasks,
+    db: Session = Depends(get_db),
+):
+    try:
+        result = csv_handler.commit_weekly_csv(db, league_id, payload)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+    background_tasks.add_task(
+        leaderboard_services.rebuild_weeks_and_overall_wrapper,
+        league_id,
+        result["affected_weeks"],
+    )
+    return result
+
+
 @router.post("/{league_id}/upload/{week_num}")
 async def upload_weekly_csv(
     league_id: int, 
@@ -78,13 +121,13 @@ async def upload_weekly_csv(
     db: Session = Depends(get_db),
 ):
 
-    if not file.filename.endswith('.csv'):
+    if not file.filename.lower().endswith('.csv'):
         raise HTTPException(status_code=400, detail="File must be a CSV")
 
     contents = await file.read()
     
     try:
-        df = pd.read_csv(io.BytesIO(contents))
+        df = pd.read_csv(io.BytesIO(contents), encoding="utf-8-sig")
     except Exception as e:
         raise HTTPException(status_code=400, detail=f"Could not parse CSV: {str(e)}")
     
@@ -130,13 +173,45 @@ def update_player(league_id:int, player_id:int, player:schemas.Player ,db: Sessi
     return plr
 
 @router.delete("/{league_id}/players/{player_id}")
-def delete_player(league_id:int, player_id:int,db: Session = Depends(get_db)):
-    player_to_delete = db.query(models.Player).filter(models.Player.id==player_id, models.Player.league_id==league_id).one()
+def delete_player(
+    league_id: int,
+    player_id: int,
+    background_tasks: BackgroundTasks,
+    db: Session = Depends(get_db),
+):
+    player_to_delete = (
+        db.query(models.Player)
+        .filter(models.Player.id == player_id, models.Player.league_id == league_id)
+        .first()
+    )
     if not player_to_delete:
         raise HTTPException(404, "Player not found!")
+    db.query(models.LeaderboardRow).filter(models.LeaderboardRow.player_id == player_id).delete(
+        synchronize_session=False
+    )
+    db.query(models.PlayerAlias).filter(models.PlayerAlias.player_id == player_id).delete(
+        synchronize_session=False
+    )
+    db.query(models.CustomPrediction).filter(models.CustomPrediction.player_id == player_id).delete(
+        synchronize_session=False
+    )
     db.delete(player_to_delete)
     db.commit()
-    return {"ok":True}
+    background_tasks.add_task(leaderboard_services.rebuild_entire_season_cache_wrapper, league_id)
+    return {"ok": True}
+
+
+@router.post("/{league_id}/players/{player_id}/merge")
+def merge_player_into(
+    league_id: int,
+    player_id: int,
+    payload: schemas.PlayerMergeRequest,
+    background_tasks: BackgroundTasks,
+    db: Session = Depends(get_db),
+):
+    result = league_services.merge_players(league_id, player_id, payload, db)
+    background_tasks.add_task(leaderboard_services.rebuild_entire_season_cache_wrapper, league_id)
+    return result
 
 @router.get("/{league_id}/matches", response_model=list[schemas.Match])
 def get_matches_for_league(league_id:int, week: int | None = None, unset: bool = None ,db:Session = Depends(get_db)):
@@ -241,44 +316,38 @@ def initialize_matches_for_league(league_id:int, db:Session = Depends(get_db)):
     return {"initialized":count}
 
 @router.post("/{league_id}/predictions:autofill", status_code=200)
-def autofill_predictions(league_id:int, db:Session = Depends(get_db)):
-    i = 0
-
-    league_db = db.query(models.League)\
-    .options(joinedload(models.League.players))\
-    .filter(models.League.id == league_id).first()
-
-    matches = db.query(models.Match).options(joinedload(models.Match.predictions))\
-        .filter(models.Match.league_id == league_id, models.Match.scored_week != None)
-    
-    all_player_ids = {player.id for player in league_db.players}
-
-    for match in matches:
-        predicted_player_ids = {pred.player_id for pred in match.predictions}
-        
-        for p_id in all_player_ids:
-            if p_id not in predicted_player_ids:
-                new_pred = models.Prediction(
-                    player_id=p_id, 
-                    match_id=match.id, 
-                    home_pred=4, 
-                    away_pred=4 
-                )
-                db.add(new_pred)
-                i += 1
-    db.commit()
-    return {"filled": i}
+def autofill_predictions(
+    league_id: int,
+    background_tasks: BackgroundTasks,
+    payload: Optional[schemas.AutofillRequest] = Body(default=None),
+    db: Session = Depends(get_db),
+):
+    res = league_services.autofill_predictions_scoped(league_id, payload, db)
+    if res["affected_weeks"]:
+        background_tasks.add_task(
+            leaderboard_services.rebuild_weeks_and_overall_wrapper,
+            league_id,
+            res["affected_weeks"],
+        )
+    return res
 
 @router.patch("/{league_id}/fix")
 def apply_league_fixes(
     league_id: int,
     payload: dict, 
-    type: str,                      
+    type: str,
+    background_tasks: BackgroundTasks,
     db: Session = Depends(get_db)
 ):
     if type == "unsetMatches":
-        
-        return league_services.handle_unset_fix(league_id, db, payload)
+        res = league_services.handle_unset_fix(league_id, db, payload)
+        if res.get("affected_weeks"):
+            background_tasks.add_task(
+                leaderboard_services.rebuild_weeks_and_overall_wrapper,
+                league_id,
+                res["affected_weeks"],
+            )
+        return res
     
     return {"message": "Invalid fix type"}
 
@@ -528,7 +597,9 @@ async def upload_custom_bets_csv(
     if not db_league:
         raise HTTPException(404, "League not found")
 
-    players_map = {p.name.strip().lower(): p.id for p in db_league.players}
+    players_map = {csv_handler.normalize_to_ascii(p.name): p.id for p in db_league.players}
+    for pa in db.query(models.PlayerAlias).filter_by(league_id=league_id).all():
+        players_map.setdefault(pa.normalized_alias, pa.player_id)
 
     bet_cols = []
     for idx, col in enumerate(df.columns):
@@ -557,7 +628,7 @@ async def upload_custom_bets_csv(
 
     for _, row in df.iterrows():
         raw_name = str(row[name_col]).strip()
-        name_key = raw_name.lower()
+        name_key = csv_handler.normalize_to_ascii(raw_name)
 
         player_id = players_map.get(name_key)
         if not player_id:
@@ -602,3 +673,193 @@ async def upload_custom_bets_csv(
         "predictions_created": predictions_created_count,
         "predictions_updated": predictions_updated_count
     }
+
+
+# =====================================================================
+# GAMEWEEKS, MANUAL MATCHES, MATCH ADMIN & ALIASES
+# =====================================================================
+
+@router.get("/{league_id}/gameweeks", response_model=list[schemas.GameweekSummary])
+def get_league_gameweeks(league_id: int, db: Session = Depends(get_db)):
+    return league_services.get_gameweeks_summary(league_id, db)
+
+
+@router.get("/{league_id}/matches/enriched", response_model=list[schemas.GameweekMatchInfo])
+def get_enriched_league_matches(league_id: int, db: Session = Depends(get_db)):
+    return league_services.get_enriched_matches(league_id, db)
+
+
+@router.post("/{league_id}/matches/manual", response_model=schemas.Match)
+def create_manual_league_match(
+    league_id: int,
+    payload: schemas.ManualMatchCreate,
+    background_tasks: BackgroundTasks,
+    db: Session = Depends(get_db),
+):
+    new_match = league_services.create_manual_match(league_id, payload, db)
+    if new_match.scored_week:
+        background_tasks.add_task(
+            leaderboard_services.rebuild_weeks_and_overall_wrapper,
+            league_id,
+            [new_match.scored_week],
+        )
+    return new_match
+
+
+@router.patch("/{league_id}/matches/{match_id}", response_model=schemas.Match)
+def update_league_match_admin(
+    league_id: int,
+    match_id: int,
+    payload: schemas.MatchAdminUpdate,
+    background_tasks: BackgroundTasks,
+    db: Session = Depends(get_db),
+):
+    updated_match, affected_weeks = league_services.update_match_admin(
+        league_id, match_id, payload, db
+    )
+    if affected_weeks:
+        background_tasks.add_task(
+            leaderboard_services.rebuild_weeks_and_overall_wrapper,
+            league_id,
+            affected_weeks,
+        )
+    return updated_match
+
+
+@router.delete("/{league_id}/matches/{match_id}")
+def delete_manual_league_match(
+    league_id: int,
+    match_id: int,
+    background_tasks: BackgroundTasks,
+    db: Session = Depends(get_db),
+):
+    affected_weeks = league_services.delete_manual_match(league_id, match_id, db)
+    if affected_weeks:
+        background_tasks.add_task(
+            leaderboard_services.rebuild_weeks_and_overall_wrapper,
+            league_id,
+            affected_weeks,
+        )
+    return {"ok": True}
+
+
+@router.post("/{league_id}/matches/{manual_id}/link/{target_id}")
+def link_manual_to_scraped_match(
+    league_id: int,
+    manual_id: int,
+    target_id: int,
+    background_tasks: BackgroundTasks,
+    db: Session = Depends(get_db),
+):
+    res = league_services.link_manual_match_to_scraped(league_id, manual_id, target_id, db)
+    if res["affected_weeks"]:
+        background_tasks.add_task(
+            leaderboard_services.rebuild_weeks_and_overall_wrapper,
+            league_id,
+            res["affected_weeks"],
+        )
+    return res
+
+
+@router.get("/{league_id}/team-aliases", response_model=list[schemas.TeamAliasResponse])
+def get_team_aliases(league_id: int, db: Session = Depends(get_db)):
+    return (
+        db.query(models.TeamAlias)
+        .filter(models.TeamAlias.league_id == league_id)
+        .order_by(models.TeamAlias.canonical_name.asc(), models.TeamAlias.alias.asc())
+        .all()
+    )
+
+
+@router.post("/{league_id}/team-aliases", response_model=schemas.TeamAliasResponse)
+def add_team_alias(
+    league_id: int, payload: schemas.TeamAliasCreate, db: Session = Depends(get_db)
+):
+    row = csv_handler.upsert_team_alias(db, league_id, payload.alias, payload.canonical_name)
+    if not row:
+        raise HTTPException(
+            400, "Alias must be non-empty and different from the canonical team name."
+        )
+    db.commit()
+    db.refresh(row)
+    return row
+
+
+@router.delete("/{league_id}/team-aliases/{alias_id}")
+def delete_team_alias(league_id: int, alias_id: int, db: Session = Depends(get_db)):
+    row = (
+        db.query(models.TeamAlias)
+        .filter(models.TeamAlias.id == alias_id, models.TeamAlias.league_id == league_id)
+        .first()
+    )
+    if not row:
+        raise HTTPException(404, "Team alias not found")
+    db.delete(row)
+    db.commit()
+    return {"ok": True}
+
+
+@router.get("/{league_id}/player-aliases", response_model=list[schemas.PlayerAliasResponse])
+def get_player_aliases(league_id: int, db: Session = Depends(get_db)):
+    rows = (
+        db.query(models.PlayerAlias)
+        .options(joinedload(models.PlayerAlias.player))
+        .filter(models.PlayerAlias.league_id == league_id)
+        .order_by(models.PlayerAlias.alias.asc())
+        .all()
+    )
+    return [
+        schemas.PlayerAliasResponse(
+            id=r.id,
+            league_id=r.league_id,
+            player_id=r.player_id,
+            player_name=r.player.name if r.player else None,
+            alias=r.alias,
+            normalized_alias=r.normalized_alias,
+        )
+        for r in rows
+    ]
+
+
+@router.post("/{league_id}/player-aliases", response_model=schemas.PlayerAliasResponse)
+def add_player_alias(
+    league_id: int, payload: schemas.PlayerAliasCreate, db: Session = Depends(get_db)
+):
+    player = (
+        db.query(models.Player)
+        .filter(models.Player.id == payload.player_id, models.Player.league_id == league_id)
+        .first()
+    )
+    if not player:
+        raise HTTPException(404, "Player not found in this league")
+    row = csv_handler.upsert_player_alias(
+        db, league_id, payload.alias, player.id, player.name
+    )
+    if not row:
+        raise HTTPException(
+            400, "Alias must be non-empty and different from the player's canonical name."
+        )
+    db.commit()
+    db.refresh(row)
+    return schemas.PlayerAliasResponse(
+        id=row.id,
+        league_id=row.league_id,
+        player_id=row.player_id,
+        player_name=player.name,
+        alias=row.alias,
+        normalized_alias=row.normalized_alias,
+    )
+
+
+@router.delete("/{league_id}/player-aliases/{alias_id}")
+def delete_player_alias(league_id: int, alias_id: int, db: Session = Depends(get_db)):
+    row = (
+        db.query(models.PlayerAlias)
+        .filter(models.PlayerAlias.id == alias_id, models.PlayerAlias.league_id == league_id)
+        .first()
+    )
+    if not row:
+        raise HTTPException(404, "Player alias not found")
+    db.delete(row)
+    db.commit()
+    return {"ok": True}

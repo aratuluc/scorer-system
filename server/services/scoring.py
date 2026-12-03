@@ -81,15 +81,34 @@ def finalize(league_id: int, db: Session):
     )
     
     for prediction in unfinalized_predictions:
+        mult = prediction.match.multiplier if prediction.match.multiplier is not None else 1
         prediction.points = evaluate_score(
             prediction.match.home_score,
             prediction.match.away_score,
             prediction.home_pred,
             prediction.away_pred,
-        )
+        ) * mult
     
     db.commit()
     return len(unfinalized_predictions)
+
+
+def regrade_match_predictions(match: models.Match, db: Session) -> int:
+    predictions = db.query(models.Prediction).filter(models.Prediction.match_id == match.id).all()
+    mult = match.multiplier if match.multiplier is not None else 1
+    has_score = match.home_score is not None and match.away_score is not None
+
+    for pred in predictions:
+        if not has_score:
+            pred.points = None
+        else:
+            pred.points = evaluate_score(
+                match.home_score,
+                match.away_score,
+                pred.home_pred,
+                pred.away_pred,
+            ) * mult
+    return len(predictions)
 
 if __name__ == "__main__":
     main()

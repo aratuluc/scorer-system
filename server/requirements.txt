@@ -10,3 +10,4 @@ PyJWT
 pandas
 rapidfuzz
 python-multipart
+psycopg[binary]
