@@ -1,4 +1,4 @@
-from services import leaderboard_services, scraping, csv_handler, scoring, security, league_services
+from services import leaderboard_services, scraping, csv_handler, scoring, security, league_services, form_services
 from database import engine, get_db
 from fastapi import APIRouter, BackgroundTasks, Body, Query, UploadFile, File, HTTPException, Depends, responses
 from sqlalchemy.orm import Session, joinedload, selectinload
@@ -460,7 +460,12 @@ def delta_initialize_matches_for_league(league_id: int, db: Session = Depends(ge
         
     # Map out what we already have in the database to prevent duplicate keys
     existing_fixtures = {
-        (m.home_team, m.away_team, m.fixture_week) for m in league_db.matches
+        (
+            csv_handler.normalize_to_ascii(m.home_team),
+            csv_handler.normalize_to_ascii(m.away_team),
+            m.fixture_week,
+        )
+        for m in league_db.matches
     }
     
     # Hydrate the full week map including the newly generated delta weeks
@@ -476,11 +481,16 @@ def delta_initialize_matches_for_league(league_id: int, db: Session = Depends(ge
         # Safely extract the link origin tracking ID
         link_id = match_dict.pop("league_link_id", None)
         week_num = match_dict["fixture_week"]
-        key = (match_dict["home_team"].strip(), match_dict["away_team"].strip(), week_num)
+        key = (
+            csv_handler.normalize_to_ascii(match_dict["home_team"]),
+            csv_handler.normalize_to_ascii(match_dict["away_team"]),
+            week_num,
+        )
         
         # Skip if already tracked
         if key in existing_fixtures:
             continue
+        existing_fixtures.add(key)
             
         match_dict["week_id"] = week_map.get((link_id, week_num))
         match_dict["league_id"] = league_id
@@ -492,7 +502,28 @@ def delta_initialize_matches_for_league(league_id: int, db: Session = Depends(ge
         new_matches_added += 1
         
     db.commit()
-    return {"status": "success", "new_matches_initialized": new_matches_added}
+    dedup_res = league_services.deduplicate_league_matches(league_id, db)
+    return {
+        "status": "success",
+        "new_matches_initialized": new_matches_added,
+        "duplicates_removed": dedup_res["duplicates_removed"],
+    }
+
+
+@router.post("/{league_id}/matches/deduplicate")
+def deduplicate_matches_for_league(
+    league_id: int,
+    background_tasks: BackgroundTasks,
+    db: Session = Depends(get_db),
+):
+    res = league_services.deduplicate_league_matches(league_id, db)
+    if res["affected_weeks"]:
+        background_tasks.add_task(
+            leaderboard_services.rebuild_weeks_and_overall_wrapper,
+            league_id,
+            res["affected_weeks"],
+        )
+    return res
 
 @router.get("/{league_id}/custom-bets", response_model=list[schemas.CustomBet])
 def get_custom_bets(league_id: int, db: Session = Depends(get_db)):
@@ -887,3 +918,85 @@ def delete_player_alias(league_id: int, alias_id: int, db: Session = Depends(get
     db.delete(row)
     db.commit()
     return {"ok": True}
+
+
+# =====================================================================
+# ADMIN GAMEWEEK FORM BUILDER & SUBMISSION TRACKER
+# =====================================================================
+
+@router.get("/{league_id}/forms", response_model=list[schemas.FormListItem])
+def get_league_forms(league_id: int, db: Session = Depends(get_db)):
+    return form_services.list_league_forms(league_id, db)
+
+
+@router.get("/{league_id}/forms/{week_num}", response_model=schemas.AdminFormDetailResponse)
+def get_league_form_detail(league_id: int, week_num: int, db: Session = Depends(get_db)):
+    return form_services.get_admin_form_detail(league_id, week_num, db)
+
+
+@router.put("/{league_id}/forms/{week_num}", response_model=schemas.AdminFormDetailResponse)
+def save_league_form(
+    league_id: int,
+    week_num: int,
+    payload: schemas.FormUpsertRequest,
+    background_tasks: BackgroundTasks,
+    db: Session = Depends(get_db),
+):
+    _, affected_weeks = form_services.upsert_league_form(league_id, week_num, payload, db)
+    if affected_weeks:
+        background_tasks.add_task(
+            leaderboard_services.rebuild_weeks_and_overall_wrapper,
+            league_id,
+            affected_weeks,
+        )
+    return form_services.get_admin_form_detail(league_id, week_num, db)
+
+
+@router.patch("/{league_id}/forms/{week_num}")
+def patch_league_form_status(
+    league_id: int,
+    week_num: int,
+    payload: schemas.FormStatusUpdateRequest,
+    db: Session = Depends(get_db),
+):
+    form = form_services.update_form_status(league_id, week_num, payload, db)
+    return {"id": form.id, "week_num": form.week_num, "slug": form.slug, "is_open": form.is_open}
+
+
+@router.post("/{league_id}/pending-submissions/{pending_id}/resolve")
+def resolve_pending_player_submission(
+    league_id: int,
+    pending_id: int,
+    payload: schemas.ResolvePendingRequest,
+    background_tasks: BackgroundTasks,
+    db: Session = Depends(get_db),
+):
+    res = form_services.resolve_pending_submission(league_id, pending_id, payload, db)
+    if res.get("rebuild") and res.get("week_num"):
+        background_tasks.add_task(
+            leaderboard_services.rebuild_weeks_and_overall_wrapper,
+            league_id,
+            [res["week_num"]],
+        )
+    return res
+
+
+@router.put("/{league_id}/forms/{week_num}/players/{player_id}/predictions")
+def admin_override_player_week_predictions(
+    league_id: int,
+    week_num: int,
+    player_id: int,
+    payload: schemas.AdminPlayerWeekPredictionsRequest,
+    background_tasks: BackgroundTasks,
+    db: Session = Depends(get_db),
+):
+    res = form_services.admin_save_player_week_predictions(
+        league_id, week_num, player_id, payload, db
+    )
+    background_tasks.add_task(
+        leaderboard_services.rebuild_weeks_and_overall_wrapper,
+        league_id,
+        [week_num],
+    )
+    return res
+

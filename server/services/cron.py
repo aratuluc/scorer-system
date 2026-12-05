@@ -32,10 +32,12 @@ def scout_task():
         now_utc = datetime.datetime.now(ZoneInfo("UTC"))
         kickoff_window = now_utc + datetime.timedelta(minutes=15)
         
-        # Look for matches about to start that aren't marked live yet
+        # Look for matches about to start (or recently started within 2h) that aren't marked live yet
+        recent_start = now_utc - datetime.timedelta(hours=2)
         upcoming_matches = db.query(models.Match).filter(
-            models.Match.kickoff_time >= now_utc,
+            models.Match.kickoff_time >= recent_start,
             models.Match.kickoff_time <= kickoff_window,
+            models.Match.status != models.Status.FT,
             models.Match.is_live == False
         ).all()
         

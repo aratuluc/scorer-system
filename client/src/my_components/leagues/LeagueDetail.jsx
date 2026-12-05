@@ -9,10 +9,18 @@ import {
 } from "../../services/api";
 import { Button } from "@/components/ui/button";
 import AdminNav from "../common/AdminNav";
+import GameweekFormManager from "../forms/GameweekFormManager";
 import CsvUploader from "../prediction-upload/CsvUploader";
 import AliasesCard from "./AliasesCard";
 import PlayerList from "../player/PlayerList";
 import { Spinner } from "@/components/ui/spinner";
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@/components/ui/collapsible";
+import { ChevronDown, FileSpreadsheet } from "lucide-react";
+import { cn } from "@/lib/utils";
 import {
   Card,
   CardContent,
@@ -32,6 +40,7 @@ function LeagueDetail() {
   const { id } = useParams();
   const queryClient = useQueryClient();
   const [refreshKey, setRefreshKey] = useState(0);
+  const [isCsvBackupOpen, setIsCsvBackupOpen] = useState(false);
 
   const { data: league } = useQuery({
     queryKey: ["league", id],
@@ -73,7 +82,42 @@ function LeagueDetail() {
         }
       />
 
-      <CsvUploader refreshPlayers={refreshPlayers} />
+      <GameweekFormManager leagueId={id} onPlayersChanged={refreshPlayers} />
+
+      {/* Collapsible CSV Upload Backup Section */}
+      <Collapsible
+        open={isCsvBackupOpen}
+        onOpenChange={setIsCsvBackupOpen}
+        className="bg-white border border-border rounded-xl shadow-sm overflow-hidden"
+      >
+        <CollapsibleTrigger asChild>
+          <button
+            type="button"
+            className="w-full p-4 flex items-center justify-between text-left hover:bg-slate-50/70 transition-colors"
+          >
+            <div className="flex items-center gap-2.5">
+              <FileSpreadsheet className="w-4 h-4 text-slate-500" />
+              <div>
+                <p className="text-sm font-bold text-slate-900">
+                  Import from Google Forms CSV (Backup / Historical)
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  Upload and preview historical CSV sheets whenever needed
+                </p>
+              </div>
+            </div>
+            <ChevronDown
+              className={cn(
+                "w-4 h-4 text-slate-500 transition-transform",
+                isCsvBackupOpen && "rotate-180",
+              )}
+            />
+          </button>
+        </CollapsibleTrigger>
+        <CollapsibleContent className="border-t border-border p-3 bg-slate-50/40">
+          <CsvUploader refreshPlayers={refreshPlayers} />
+        </CollapsibleContent>
+      </Collapsible>
 
       <AliasesCard
         leagueId={id}

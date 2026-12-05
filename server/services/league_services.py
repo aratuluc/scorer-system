@@ -205,14 +205,132 @@ def get_enriched_matches(league_id: int, db: Session) -> list[schemas.GameweekMa
     )
     pred_count_by_match = {m_id: cnt for m_id, cnt in match_pred_rows}
 
+    # Deduplicate scraped fixtures by (normalized home, normalized away, fixture_week)
+    # preferring rows that already have scored_week, predictions, week_id, or scores
+    deduped_scraped: dict[tuple[str, str, int], models.Match] = {}
+    manual_list: list[models.Match] = []
+
+    def _match_priority(m: models.Match) -> tuple:
+        return (
+            1 if m.scored_week is not None else 0,
+            pred_count_by_match.get(m.id, 0),
+            1 if m.week_id is not None else 0,
+            1 if m.home_score is not None else 0,
+            m.id,
+        )
+
+    for m in matches:
+        is_manual = m.week_id is None and m.fixture_week == 0
+        if is_manual:
+            manual_list.append(m)
+            continue
+        key = (
+            csv_handler.normalize_to_ascii(m.home_team),
+            csv_handler.normalize_to_ascii(m.away_team),
+            m.fixture_week,
+        )
+        prev = deduped_scraped.get(key)
+        if prev is None or _match_priority(m) > _match_priority(prev):
+            deduped_scraped[key] = m
+
+    final_matches = sorted(
+        list(deduped_scraped.values()) + manual_list,
+        key=lambda x: (x.kickoff_time, x.id),
+    )
+
     return [
         schemas.GameweekMatchInfo(
             **csv_handler.build_candidate_match_info(m, week_alias_map).model_dump(),
             prediction_count=pred_count_by_match.get(m.id, 0),
             total_players=total_players,
         )
-        for m in matches
+        for m in final_matches
     ]
+
+
+def deduplicate_league_matches(league_id: int, db: Session) -> dict:
+    """
+    Safely merges duplicate scraped Match rows sharing (home_team, away_team, fixture_week),
+    preserving predictions, scored_week, scores, week_id, and multipliers on the survivor row.
+    """
+    all_matches = (
+        db.query(models.Match)
+        .options(selectinload(models.Match.predictions))
+        .filter(models.Match.league_id == league_id)
+        .all()
+    )
+    groups: dict[tuple[str, str, int], list[models.Match]] = defaultdict(list)
+    for m in all_matches:
+        if m.week_id is None and m.fixture_week == 0:
+            continue
+        key = (
+            csv_handler.normalize_to_ascii(m.home_team),
+            csv_handler.normalize_to_ascii(m.away_team),
+            m.fixture_week,
+        )
+        groups[key].append(m)
+
+    removed_matches = 0
+    transferred_preds = 0
+    affected_weeks = set()
+
+    for _, group in groups.items():
+        if len(group) <= 1:
+            continue
+
+        group.sort(
+            key=lambda m: (
+                1 if m.scored_week is not None else 0,
+                len(m.predictions),
+                1 if m.week_id is not None else 0,
+                1 if m.home_score is not None else 0,
+                m.id,
+            ),
+            reverse=True,
+        )
+        survivor = group[0]
+        survivor_preds = {p.player_id: p for p in survivor.predictions}
+
+        for dup in group[1:]:
+            if survivor.scored_week is None and dup.scored_week is not None:
+                survivor.scored_week = dup.scored_week
+            if dup.scored_week:
+                affected_weeks.add(dup.scored_week)
+            if survivor.scored_week:
+                affected_weeks.add(survivor.scored_week)
+            if survivor.week_id is None and dup.week_id is not None:
+                survivor.week_id = dup.week_id
+            if survivor.home_score is None and dup.home_score is not None:
+                survivor.home_score = dup.home_score
+                survivor.away_score = dup.away_score
+                survivor.status = dup.status
+            if (survivor.multiplier or 1) == 1 and (dup.multiplier or 1) > 1:
+                survivor.multiplier = dup.multiplier
+
+            for dp in list(dup.predictions):
+                if dp.player_id not in survivor_preds:
+                    new_p = models.Prediction(
+                        player_id=dp.player_id,
+                        match_id=survivor.id,
+                        home_pred=dp.home_pred,
+                        away_pred=dp.away_pred,
+                        points=dp.points,
+                    )
+                    db.add(new_p)
+                    survivor_preds[dp.player_id] = new_p
+                    transferred_preds += 1
+            dup.predictions.clear()
+            db.delete(dup)
+            removed_matches += 1
+
+        scoring.regrade_match_predictions(survivor, db)
+
+    db.commit()
+    return {
+        "duplicates_removed": removed_matches,
+        "predictions_merged": transferred_preds,
+        "affected_weeks": sorted(affected_weeks),
+    }
 
 
 def create_manual_match(

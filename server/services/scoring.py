@@ -1,12 +1,45 @@
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
 from functools import lru_cache
 from operator import and_
 from shlex import join
+from typing import Optional
 import requests
 import json
 from sqlalchemy import func, or_
 from sqlalchemy.orm import Session, joinedload
 import re
 import models, schemas
+
+
+def get_match_lock_reason(match: models.Match, now_utc: Optional[datetime] = None) -> Optional[str]:
+    """
+    Returns None if the match is still open for predictions, or the lock reason:
+      - 'ft'   : match is full time
+      - 'goal' : at least one goal has been scored
+      - 'time' : 15 minutes past kickoff_time
+    """
+    if now_utc is None:
+        now_utc = datetime.now(ZoneInfo("UTC"))
+
+    if match.status == models.Status.FT:
+        return "ft"
+
+    if (match.home_score or 0) + (match.away_score or 0) > 0:
+        return "goal"
+
+    if match.kickoff_time is not None:
+        ko = match.kickoff_time
+        if ko.tzinfo is None:
+            ko = ko.replace(tzinfo=ZoneInfo("UTC"))
+        if now_utc >= ko + timedelta(minutes=15):
+            return "time"
+
+    return None
+
+
+def is_match_locked(match: models.Match, now_utc: Optional[datetime] = None) -> bool:
+    return get_match_lock_reason(match, now_utc=now_utc) is not None
 
 
 def main():

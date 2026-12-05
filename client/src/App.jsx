@@ -5,6 +5,7 @@ import CustomBetsOverview from "./my_components/leagues/CustomBetsOverview";
 
 import LeaderboardList from "./my_components/leaderboard/LeaderboardList";
 import Leaderboard from "./my_components/leaderboard/Leaderboard";
+import PublicFormPage from "./my_components/forms/PublicFormPage";
 
 import { Routes, Route } from "react-router-dom";
 import WeekOverview from "./my_components/leagues/WeekOverview";
@@ -30,6 +31,7 @@ function App() {
 
             <Route path="/" element={<LeaderboardList />} />
             <Route path="/leaderboard/:id" element={<Leaderboard />} />
+            <Route path="/form/:slug" element={<PublicFormPage />} />
             <Route path="/login" element={<LoginPage />} />
           </Routes>
         </main>

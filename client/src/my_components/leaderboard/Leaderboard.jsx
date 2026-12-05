@@ -227,8 +227,8 @@ function PredictionsModal({
 
   const groupedPredictions = predictions.reduce((acc, prediction) => {
     const weekLabel = prediction.scored_week
-      ? `Week ${prediction.scored_week}`
-      : "Unscored";
+      ? `${t("leaderboard.week")} ${prediction.scored_week}`
+      : t("leaderboard.unscored");
     if (!acc[weekLabel]) acc[weekLabel] = [];
     acc[weekLabel].push(prediction);
     return acc;
@@ -348,11 +348,14 @@ function PredictionsModal({
                             prediction.away_score !== null
                               ? `${prediction.home_score} - ${prediction.away_score}`
                               : t("leaderboard.tbd");
-                          const predScore =
-                            prediction.home_pred !== null &&
-                            prediction.away_pred !== null
-                              ? `${prediction.home_pred} - ${prediction.away_pred}`
-                              : t("leaderboard.na");
+                          const isHiddenUntilLock =
+                            prediction.is_locked === false;
+                          const predScore = isHiddenUntilLock
+                            ? `🔒 ${t("leaderboard.hidden_until_lock")}`
+                            : prediction.home_pred !== null &&
+                              prediction.away_pred !== null
+                            ? `${prediction.home_pred} - ${prediction.away_pred}`
+                            : t("leaderboard.na");
                           const badgeColor =
                             prediction.points > 0
                               ? "bg-green-100 text-green-700"
@@ -543,10 +546,15 @@ function CompareModal({
                   ? `${match.home_score} - ${match.away_score}`
                   : t("leaderboard.tbd");
 
-                const ownerPred = `${match.home_pred} - ${match.away_pred}`;
+                const ownerPred =
+                  match.is_locked === false
+                    ? `🔒 ${t("leaderboard.hidden_short")}`
+                    : `${match.home_pred} - ${match.away_pred}`;
                 const oppPred =
                   oppMatch !== undefined
-                    ? `${oppMatch.home_pred} - ${oppMatch.away_pred}`
+                    ? oppMatch.is_locked === false
+                      ? `🔒 ${t("leaderboard.hidden_short")}`
+                      : `${oppMatch.home_pred} - ${oppMatch.away_pred}`
                     : t("leaderboard.na");
 
                 const ownerPoints = match.points || 0;

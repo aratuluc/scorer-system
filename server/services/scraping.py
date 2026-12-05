@@ -1,3 +1,4 @@
+from collections import defaultdict
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
@@ -151,9 +152,18 @@ def initialize_matches(db: Session, league: models.League):
     raw_matches = extract_all_matches(league.links)
     
     model_matches = []
+    seen_keys = set()
     for match_dict in raw_matches:
         link_id = match_dict.pop("league_link_id")
         week_num = match_dict["fixture_week"]
+        dedup_key = (
+            match_dict["home_team"].strip().lower(),
+            match_dict["away_team"].strip().lower(),
+            week_num,
+        )
+        if dedup_key in seen_keys:
+            continue
+        seen_keys.add(dedup_key)
         
         match_dict["week_id"] = week_map.get((link_id, week_num))
         match_dict["league_id"] = league.id
@@ -189,8 +199,9 @@ def refresh_all_weeks(league_id: int, db: Session):
                     .options(selectinload(models.League.matches), selectinload(models.League.links))
                     .filter(models.League.id == league_id).first())
 
-    # Explicitly track historical records using the hidden developer variable (fixture_week)
-    match_map = {(a.home_team, a.away_team, a.fixture_week): a for a in league_db.matches}
+    match_map = defaultdict(list)
+    for a in league_db.matches:
+        match_map[(a.home_team.strip(), a.away_team.strip(), a.fixture_week)].append(a)
 
     for endpoint in league_db.links:
         # Loop through using the external endpoint's calendar sequence index
@@ -211,14 +222,15 @@ def refresh_all_weeks(league_id: int, db: Session):
 
                 # Match network data directly against your internal tracking identifier (fixture_week)
                 key = (mac[4].strip(), mac[6].strip(), week_num)
-                match = match_map.get(key)
+                matched_rows = match_map.get(key)
 
-                if not match:
+                if not matched_rows:
                     continue
 
-                match.home_score = mac[9]
-                match.away_score = mac[10]
-                match.status = status
+                for match in matched_rows:
+                    match.home_score = mac[9]
+                    match.away_score = mac[10]
+                    match.status = status
                 count += 1
             
     db.commit()
@@ -237,7 +249,9 @@ def save_results_for_week(fixture_week_num, league_id, db: Session):
                     .filter(models.League.id == league_id).first())
 
     # Map records cleanly using the hidden scraping variable (fixture_week)
-    match_map = {(a.home_team, a.away_team, a.fixture_week): a for a in league_db.matches}
+    match_map = defaultdict(list)
+    for a in league_db.matches:
+        match_map[(a.home_team.strip(), a.away_team.strip(), a.fixture_week)].append(a)
     
     for endpoint in league_db.links:
         response = requests.get(ENDPOINT, {"command": "getMatches", "id": endpoint.link, "week": fixture_week_num},
@@ -254,14 +268,15 @@ def save_results_for_week(fixture_week_num, league_id, db: Session):
                 continue
 
             key = (mac[4].strip(), mac[6].strip(), fixture_week_num)
-            match = match_map.get(key)
+            matched_rows = match_map.get(key)
 
-            if not match:
+            if not matched_rows:
                 continue
 
-            match.home_score = mac[9]
-            match.away_score = mac[10]
-            match.status = status
+            for match in matched_rows:
+                match.home_score = mac[9]
+                match.away_score = mac[10]
+                match.status = status
             count += 1
             
     db.commit()

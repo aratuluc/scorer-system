@@ -1,178 +1,130 @@
 import * as React from "react"
 import { Command as CommandPrimitive } from "cmdk"
+import { Search } from "lucide-react"
 
 import { cn } from "@/lib/utils"
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog"
-import {
-  InputGroup,
-  InputGroupAddon,
-} from "@/components/ui/input-group"
-import { RiSearchLine, RiCheckLine } from "@remixicon/react"
 
-function Command({
-  className,
-  ...props
-}) {
+const Command = React.forwardRef(function Command({ className, ...props }, ref) {
   return (
     <CommandPrimitive
+      ref={ref}
       data-slot="command"
       className={cn(
-        "flex size-full flex-col overflow-hidden rounded-none bg-popover text-popover-foreground",
+        "flex h-full w-full flex-col overflow-hidden rounded-lg bg-white text-slate-900",
         className
       )}
-      {...props} />
-  );
-}
+      {...props}
+    />
+  )
+})
 
-function CommandDialog({
-  title = "Command Palette",
-  description = "Search for a command to run...",
-  children,
-  className,
-  showCloseButton = false,
-  ...props
-}) {
+const CommandInput = React.forwardRef(function CommandInput(
+  { className, ...props },
+  ref
+) {
   return (
-    <Dialog {...props}>
-      <DialogHeader className="sr-only">
-        <DialogTitle>{title}</DialogTitle>
-        <DialogDescription>{description}</DialogDescription>
-      </DialogHeader>
-      <DialogContent
-        className={cn("top-1/3 translate-y-0 overflow-hidden rounded-none p-0", className)}
-        showCloseButton={showCloseButton}>
-        {children}
-      </DialogContent>
-    </Dialog>
-  );
-}
-
-function CommandInput({
-  className,
-  ...props
-}) {
-  return (
-    <div data-slot="command-input-wrapper" className="border-b pb-0">
-      <InputGroup
-        className="h-8 border-none border-input/30 bg-input/30 shadow-none! *:data-[slot=input-group-addon]:pl-2!">
-        <CommandPrimitive.Input
-          data-slot="command-input"
-          className={cn(
-            "w-full text-xs outline-hidden disabled:cursor-not-allowed disabled:opacity-50",
-            className
-          )}
-          {...props} />
-        <InputGroupAddon>
-          <RiSearchLine className="size-4 shrink-0 opacity-50" />
-        </InputGroupAddon>
-      </InputGroup>
+    <div
+      data-slot="command-input-wrapper"
+      className="flex items-center border-b border-slate-200 px-3"
+    >
+      <Search className="mr-2 h-3.5 w-3.5 shrink-0 text-slate-400" />
+      <CommandPrimitive.Input
+        ref={ref}
+        data-slot="command-input"
+        className={cn(
+          "flex h-9 w-full rounded-md bg-transparent py-2 text-xs outline-none placeholder:text-slate-400 disabled:cursor-not-allowed disabled:opacity-50",
+          className
+        )}
+        {...props}
+      />
     </div>
-  );
-}
+  )
+})
 
-function CommandList({
-  className,
-  ...props
-}) {
+const CommandList = React.forwardRef(function CommandList(
+  { className, ...props },
+  ref
+) {
   return (
     <CommandPrimitive.List
+      ref={ref}
       data-slot="command-list"
-      className={cn(
-        "no-scrollbar max-h-72 scroll-py-0 overflow-x-hidden overflow-y-auto outline-none",
-        className
-      )}
-      {...props} />
-  );
-}
+      className={cn("max-h-72 overflow-y-auto overflow-x-hidden p-1", className)}
+      {...props}
+    />
+  )
+})
 
-function CommandEmpty({
-  className,
-  ...props
-}) {
+const CommandEmpty = React.forwardRef(function CommandEmpty(
+  { className, ...props },
+  ref
+) {
   return (
     <CommandPrimitive.Empty
+      ref={ref}
       data-slot="command-empty"
-      className={cn("py-6 text-center text-xs", className)}
-      {...props} />
-  );
-}
+      className={cn("py-5 text-center text-xs text-slate-500", className)}
+      {...props}
+    />
+  )
+})
 
-function CommandGroup({
-  className,
-  ...props
-}) {
+const CommandGroup = React.forwardRef(function CommandGroup(
+  { className, ...props },
+  ref
+) {
   return (
     <CommandPrimitive.Group
+      ref={ref}
       data-slot="command-group"
       className={cn(
-        "overflow-hidden text-foreground **:[[cmdk-group-heading]]:px-2 **:[[cmdk-group-heading]]:py-1.5 **:[[cmdk-group-heading]]:text-xs **:[[cmdk-group-heading]]:text-muted-foreground",
+        "overflow-hidden p-1 text-slate-900 [&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:py-1.5 [&_[cmdk-group-heading]]:text-[10px] [&_[cmdk-group-heading]]:font-bold [&_[cmdk-group-heading]]:uppercase [&_[cmdk-group-heading]]:tracking-wider [&_[cmdk-group-heading]]:text-slate-400",
         className
       )}
-      {...props} />
-  );
-}
+      {...props}
+    />
+  )
+})
 
-function CommandSeparator({
-  className,
-  ...props
-}) {
+const CommandSeparator = React.forwardRef(function CommandSeparator(
+  { className, ...props },
+  ref
+) {
   return (
     <CommandPrimitive.Separator
+      ref={ref}
       data-slot="command-separator"
-      className={cn("-mx-1 h-px bg-border", className)}
-      {...props} />
-  );
-}
+      className={cn("-mx-1 h-px bg-slate-200 my-1", className)}
+      {...props}
+    />
+  )
+})
 
-function CommandItem({
-  className,
-  children,
-  ...props
-}) {
+const CommandItem = React.forwardRef(function CommandItem(
+  { className, children, ...props },
+  ref
+) {
   return (
     <CommandPrimitive.Item
+      ref={ref}
       data-slot="command-item"
       className={cn(
-        "group/command-item relative flex cursor-default items-center gap-2 rounded-none px-2 py-2 text-xs outline-hidden select-none in-data-[slot=dialog-content]:rounded-none! data-[disabled=true]:pointer-events-none data-[disabled=true]:opacity-50 data-selected:bg-muted data-selected:text-foreground [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 data-selected:*:[svg]:text-foreground",
+        "relative flex cursor-pointer select-none items-center gap-2 rounded-md px-2.5 py-2 text-xs outline-none data-[disabled=true]:pointer-events-none data-[disabled=true]:opacity-50 data-[selected=true]:bg-slate-100 data-[selected=true]:text-slate-900",
         className
       )}
-      {...props}>
+      {...props}
+    >
       {children}
-      <RiCheckLine
-        className="ml-auto opacity-0 group-has-data-[slot=command-shortcut]/command-item:hidden group-data-[checked=true]/command-item:opacity-100" />
     </CommandPrimitive.Item>
-  );
-}
-
-function CommandShortcut({
-  className,
-  ...props
-}) {
-  return (
-    <span
-      data-slot="command-shortcut"
-      className={cn(
-        "ml-auto text-xs tracking-widest text-muted-foreground group-data-selected/command-item:text-foreground",
-        className
-      )}
-      {...props} />
-  );
-}
+  )
+})
 
 export {
   Command,
-  CommandDialog,
   CommandInput,
   CommandList,
   CommandEmpty,
   CommandGroup,
   CommandItem,
-  CommandShortcut,
   CommandSeparator,
 }

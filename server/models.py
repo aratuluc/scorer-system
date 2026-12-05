@@ -1,6 +1,6 @@
 from typing import List
 from typing import Optional
-from sqlalchemy import Boolean, ForeignKey, String, UniqueConstraint, true, Index, text
+from sqlalchemy import Boolean, ForeignKey, String, Text, UniqueConstraint, true, Index, text
 from database import Base
 from sqlalchemy.orm import Mapped
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
@@ -37,6 +37,9 @@ class League(Base):
         back_populates="league", cascade="all, delete-orphan"
     )
     player_aliases: Mapped[List["PlayerAlias"]] = relationship(
+        back_populates="league", cascade="all, delete-orphan"
+    )
+    gameweek_forms: Mapped[List["GameweekForm"]] = relationship(
         back_populates="league", cascade="all, delete-orphan"
     )
 
@@ -225,3 +228,40 @@ class PlayerAlias(Base):
 
     league: Mapped["League"] = relationship(back_populates="player_aliases")
     player: Mapped["Player"] = relationship()
+
+
+class GameweekForm(Base):
+    __tablename__ = "gameweek_form"
+    __table_args__ = (
+        UniqueConstraint("league_id", "week_num", name="uq_gameweek_form_league_week"),
+    )
+    id: Mapped[int] = mapped_column(primary_key=True)
+    league_id: Mapped[int] = mapped_column(ForeignKey("league.id", ondelete="CASCADE"), index=True)
+    week_num: Mapped[int] = mapped_column(index=True)
+    slug: Mapped[str] = mapped_column(String(32), unique=True, index=True)
+    title: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
+    is_open: Mapped[bool] = mapped_column(default=True, server_default=text("true"))
+    autofill_home: Mapped[int] = mapped_column(default=4, nullable=False)
+    autofill_away: Mapped[int] = mapped_column(default=4, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+    league: Mapped["League"] = relationship(back_populates="gameweek_forms")
+    pending_submissions: Mapped[List["PendingSubmission"]] = relationship(
+        back_populates="form", cascade="all, delete-orphan"
+    )
+
+
+class PendingSubmission(Base):
+    __tablename__ = "pending_submission"
+    __table_args__ = (
+        UniqueConstraint("form_id", "normalized_name", name="uq_pending_sub_form_norm"),
+    )
+    id: Mapped[int] = mapped_column(primary_key=True)
+    form_id: Mapped[int] = mapped_column(ForeignKey("gameweek_form.id", ondelete="CASCADE"), index=True)
+    raw_name: Mapped[str] = mapped_column(String(50))
+    normalized_name: Mapped[str] = mapped_column(String(50), index=True)
+    predictions_json: Mapped[str] = mapped_column(Text)
+    submitted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+    form: Mapped["GameweekForm"] = relationship(back_populates="pending_submissions")
+

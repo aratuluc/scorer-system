@@ -35,28 +35,28 @@ function AdminNav({ leagueName }) {
 
   return (
     <div className="w-full bg-white border border-border rounded-xl shadow-sm mb-6 p-4">
-      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+      <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4">
         {/* Back Link and Title */}
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-3 min-w-0">
           <Link
             to="/leagues"
-            className="p-2 hover:bg-muted/80 rounded-lg text-muted-foreground hover:text-foreground transition-colors border border-transparent hover:border-border"
+            className="p-2 hover:bg-muted/80 rounded-lg text-muted-foreground hover:text-foreground transition-colors border border-transparent hover:border-border shrink-0"
             title="Back to leagues list"
           >
             <ArrowLeft className="w-4 h-4" />
           </Link>
-          <div>
-            <span className="text-[10px] uppercase tracking-wider font-bold text-muted-foreground font-mono">
+          <div className="min-w-0">
+            <span className="text-[10px] uppercase tracking-wider font-bold text-muted-foreground font-mono block">
               League Admin Console
             </span>
-            <h1 className="text-xl font-extrabold text-foreground leading-tight">
+            <h1 className="text-lg sm:text-xl font-extrabold text-foreground leading-tight truncate">
               {leagueName || "Loading League..."}
             </h1>
           </div>
         </div>
 
         {/* Tab links */}
-        <nav className="flex bg-muted/40 p-1 rounded-lg border border-border w-full sm:w-auto">
+        <nav className="flex flex-wrap sm:flex-nowrap bg-slate-100 p-1 rounded-lg border border-border w-full lg:w-auto overflow-x-auto">
           {navItems.map((item) => {
             const Icon = item.icon;
             return (
@@ -64,13 +64,13 @@ function AdminNav({ leagueName }) {
                 key={item.path}
                 to={item.path}
                 className={cn(
-                  "flex items-center justify-center gap-2 px-4 py-2 rounded-md text-xs font-semibold tracking-tight transition-all duration-200 w-full sm:w-auto",
+                  "flex items-center justify-center gap-1.5 px-3 py-2 rounded-md text-xs font-semibold tracking-tight transition-all whitespace-nowrap flex-1 lg:flex-initial",
                   item.active
-                    ? "bg-white text-blue-600 shadow-sm border border-border"
-                    : "text-muted-foreground hover:text-foreground hover:bg-muted/50"
+                    ? "bg-white text-blue-600 shadow-sm border border-slate-200/80"
+                    : "text-slate-600 hover:text-slate-900 hover:bg-white/50"
                 )}
               >
-                <Icon className={cn("w-4 h-4", item.active ? "text-blue-600" : "text-muted-foreground")} />
+                <Icon className={cn("w-3.5 h-3.5 shrink-0", item.active ? "text-blue-600" : "text-slate-500")} />
                 <span>{item.name}</span>
               </Link>
             );

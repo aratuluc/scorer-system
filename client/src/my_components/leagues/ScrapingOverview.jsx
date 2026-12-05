@@ -12,6 +12,7 @@ import {
   autofillPredictionsAPI,
   initializeWeeksDeltaAPI,
   initializeMatchesDeltaAPI,
+  deduplicateLeagueMatches,
 } from "../../services/api";
 import AdminNav from "../common/AdminNav";
 import {
@@ -107,7 +108,14 @@ function ScrapingOverview() {
       
       addLog("Step 2/2: Syncing tournament fixtures delta...", "info");
       const matchesRes = await initializeMatchesDeltaAPI(id);
-      addLog(`Step 2/2 Complete. New matches synchronized: ${matchesRes.new_matches_initialized}`, "success");
+      addLog(
+        `Step 2/2 Complete. New matches synchronized: ${matchesRes.new_matches_initialized}${
+          matchesRes.duplicates_removed
+            ? ` (cleaned ${matchesRes.duplicates_removed} duplicate rows)`
+            : ""
+        }`,
+        "success",
+      );
       
       addLog("Tournament structure is fully up-to-date and synced safely!", "success");
     } catch (error) {
@@ -186,6 +194,26 @@ function ScrapingOverview() {
       addLog(`Rebuild complete: ${res?.detail || "Leaderboard cache successfully rebuilt!"}`, "success");
     } catch (error) {
       addLog(`Error rebuilding cache: ${error.message || "Network Error"}`, "error");
+    } finally {
+      setActiveAction(null);
+    }
+  };
+
+  // 5.5 Maintenance deduplicate DB matches
+  const runDeduplicateMatches = async () => {
+    setActiveAction("dedup_matches");
+    addLog("Scanning database for duplicate fixture rows...", "info");
+    try {
+      const res = await deduplicateLeagueMatches(id);
+      addLog(
+        `Deduplication complete: removed ${res.duplicates_removed} duplicate fixture(s) and merged ${res.predictions_merged} prediction(s).`,
+        "success",
+      );
+    } catch (error) {
+      addLog(
+        `Error deduplicating fixtures: ${error.message || "Network Error"}`,
+        "error",
+      );
     } finally {
       setActiveAction(null);
     }
@@ -513,7 +541,7 @@ function ScrapingOverview() {
             {/* Grid of helper utilities */}
             <div>
               <h4 className="text-xs font-extrabold text-slate-700 uppercase tracking-wider mb-3">Maintenance Utilities</h4>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                 
                 <Button 
                   variant="outline"
@@ -546,6 +574,17 @@ function ScrapingOverview() {
                 >
                   <RefreshCw className="w-3.5 h-3.5 text-blue-500" />
                   <span>Rebuild Snapshots</span>
+                </Button>
+
+                <Button 
+                  variant="outline"
+                  size="sm"
+                  className="flex items-center justify-start gap-2 h-9 text-[11px] px-3 bg-white text-slate-700 border-border hover:bg-slate-100 hover:text-slate-900"
+                  onClick={runDeduplicateMatches}
+                  disabled={isAnyActionRunning}
+                >
+                  <Database className="w-3.5 h-3.5 text-amber-600" />
+                  <span>Deduplicate Fixtures</span>
                 </Button>
 
               </div>

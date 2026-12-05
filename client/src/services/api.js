@@ -303,6 +303,11 @@ export const deleteManualMatch = async (leagueId, matchId) => {
   return response.data;
 };
 
+export const deduplicateLeagueMatches = async (leagueId) => {
+  const response = await api.post(`/leagues/${leagueId}/matches/deduplicate`);
+  return response.data;
+};
+
 export const linkManualMatchToScraped = async (leagueId, manualId, targetId) => {
   const response = await api.post(
     `/leagues/${leagueId}/matches/${manualId}/link/${targetId}`,
@@ -356,6 +361,70 @@ export const mergePlayer = async (leagueId, sourcePlayerId, payload) => {
   );
   return response.data;
 };
+
+// === PUBLIC & ADMIN SCORE INPUT FORMS ===
+
+export const getPublicForm = async (slug) => {
+  const response = await api.get(`/forms/${slug}`);
+  return response.data;
+};
+
+export const submitPublicForm = async (slug, payload) => {
+  const response = await api.post(`/forms/${slug}/submit`, payload);
+  return response.data;
+};
+
+export const getLeagueForms = async (leagueId) => {
+  const response = await api.get(`/leagues/${leagueId}/forms`);
+  return response.data;
+};
+
+export const getAdminFormDetail = async (leagueId, weekNum) => {
+  const response = await api.get(`/leagues/${leagueId}/forms/${weekNum}`);
+  return response.data;
+};
+
+export const upsertLeagueForm = async (leagueId, weekNum, payload) => {
+  const response = await api.put(
+    `/leagues/${leagueId}/forms/${weekNum}`,
+    payload,
+  );
+  return response.data;
+};
+
+export const patchLeagueFormStatus = async (leagueId, weekNum, payload) => {
+  const response = await api.patch(
+    `/leagues/${leagueId}/forms/${weekNum}`,
+    payload,
+  );
+  return response.data;
+};
+
+export const resolvePendingSubmission = async (
+  leagueId,
+  pendingId,
+  payload,
+) => {
+  const response = await api.post(
+    `/leagues/${leagueId}/pending-submissions/${pendingId}/resolve`,
+    payload,
+  );
+  return response.data;
+};
+
+export const adminSavePlayerWeekPredictions = async (
+  leagueId,
+  weekNum,
+  playerId,
+  payload,
+) => {
+  const response = await api.put(
+    `/leagues/${leagueId}/forms/${weekNum}/players/${playerId}/predictions`,
+    payload,
+  );
+  return response.data;
+};
+
 
 
 

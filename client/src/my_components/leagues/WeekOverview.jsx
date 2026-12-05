@@ -648,11 +648,11 @@ function WeekOverview() {
         onValueChange={setActiveTab}
         className="w-full"
       >
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-3 rounded-xl border border-border shadow-xs">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white px-4 py-3 rounded-xl border border-slate-200 shadow-sm">
           <TabsList
             variant="line"
             aria-label="Fixtures view mode"
-            className="gap-4"
+            className="border-b-0 w-auto gap-4"
           >
             <TabsTrigger
               value="gameweeks"
@@ -679,7 +679,7 @@ function WeekOverview() {
             type="button"
             size="sm"
             onClick={openManualModal}
-            className="h-8 px-3 text-xs font-semibold flex items-center gap-1.5"
+            className="h-8 px-3 text-xs font-semibold flex items-center gap-1.5 bg-blue-600 hover:bg-blue-700 text-white"
           >
             <Plus className="w-3.5 h-3.5" />
             <span>Add Manual Match</span>
@@ -690,10 +690,10 @@ function WeekOverview() {
             TAB 1: GAMEWEEKS (SCORED WEEKS)
            ============================================================ */}
         <TabsContent value="gameweeks">
-          <div className="flex flex-col gap-4 mt-3">
+          <div className="flex flex-col gap-4">
             {orderedGameweeks.length === 0 ? (
-              <div className="text-center p-10 bg-white rounded-xl border border-border text-muted-foreground text-xs shadow-xs">
-                No Gameweeks created yet. Upload a Google Form CSV on the
+              <div className="text-center p-10 bg-white rounded-xl border border-slate-200 text-muted-foreground text-xs shadow-sm">
+                No Gameweeks created yet. Publish a Gameweek form on the
                 Dashboard tab or click &ldquo;Add Manual Match&rdquo; above to
                 start Gameweek 1.
               </div>
@@ -701,27 +701,27 @@ function WeekOverview() {
               orderedGameweeks.map((gw, gwIndex) => (
                 <div
                   key={gw.week_num}
-                  className="bg-white border border-border rounded-xl shadow-xs overflow-hidden"
+                  className="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden"
                 >
                   <Collapsible defaultOpen={gwIndex === 0}>
-                    <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 bg-slate-50/70 border-b border-border">
+                    <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 bg-slate-50/80 border-b border-slate-200">
                       <CollapsibleTrigger asChild>
                         <button
                           type="button"
-                          className="flex items-center gap-2.5 text-left flex-1"
+                          className="flex flex-wrap items-center gap-3 text-left flex-1 min-w-0"
                         >
-                          <span className="px-2.5 py-0.5 rounded bg-blue-600 text-white text-xs font-extrabold font-mono">
+                          <span className="px-2.5 py-1 rounded-md bg-blue-600 text-white text-xs font-extrabold font-mono">
                             Gameweek {gw.week_num}
                           </span>
-                          <span className="text-xs font-semibold text-slate-700">
+                          <span className="text-xs font-bold text-slate-800">
                             {gw.matches.length} Matches
                           </span>
                           <span className="text-slate-300">·</span>
-                          <span className="text-xs font-mono text-muted-foreground">
-                            {gw.players_predicted_count}/{gw.total_players}{" "}
+                          <span className="text-xs font-medium text-slate-600">
+                            {gw.players_predicted_count} / {gw.total_players}{" "}
                             players submitted
                           </span>
-                          <ChevronDown className="w-4 h-4 text-slate-500 ml-auto" />
+                          <ChevronDown className="w-4 h-4 text-slate-500 ml-auto shrink-0" />
                         </button>
                       </CollapsibleTrigger>
 
@@ -739,7 +739,7 @@ function WeekOverview() {
                       />
                     </div>
 
-                    <CollapsibleContent className="divide-y divide-border">
+                    <CollapsibleContent className="divide-y divide-slate-200">
                       {gw.matches.map((match) => {
                         const missingCount = Math.max(
                           0,
@@ -748,35 +748,13 @@ function WeekOverview() {
                         return (
                           <div
                             key={match.id}
-                            className="p-3.5 flex flex-col lg:flex-row lg:items-center justify-between gap-3 hover:bg-slate-50/50 transition-colors"
+                            className="px-5 py-3.5 flex flex-col gap-2.5 hover:bg-slate-50/60 transition-colors"
                           >
-                            {/* Left: Source Badge + Teams + Score Editor */}
-                            <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 flex-1 min-w-0">
-                              <span
-                                className={cn(
-                                  "w-fit shrink-0 px-2 py-0.5 rounded text-[10px] font-bold font-mono border",
-                                  match.is_manual
-                                    ? "bg-indigo-50 text-indigo-700 border-indigo-200"
-                                    : "bg-slate-100 text-slate-600 border-slate-200",
-                                )}
-                              >
-                                {match.is_manual
-                                  ? "Manual"
-                                  : `${match.competition_alias || "Mackolik"} · Wk ${match.fixture_week}`}
+                            {/* Row Line 1: Clean Symmetric Scoreboard */}
+                            <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-3 sm:gap-4">
+                              <span className="text-right font-bold text-xs sm:text-sm text-slate-900 break-words">
+                                {match.home_team}
                               </span>
-
-                              <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                                <span
-                                  className="font-semibold text-xs text-slate-900 truncate"
-                                  title={`${match.home_team} vs ${match.away_team}`}
-                                >
-                                  {match.home_team}{" "}
-                                  <span className="text-muted-foreground font-normal mx-1">
-                                    vs
-                                  </span>{" "}
-                                  {match.away_team}
-                                </span>
-                              </div>
 
                               <ScoreEditorPopover
                                 match={match}
@@ -788,122 +766,140 @@ function WeekOverview() {
                                   })
                                 }
                               />
+
+                              <span className="text-left font-bold text-xs sm:text-sm text-slate-900 break-words">
+                                {match.away_team}
+                              </span>
                             </div>
 
-                            {/* Right: Multiplier + Per-Match Autofill + Link/Unassign */}
-                            <div className="flex flex-wrap items-center gap-2 shrink-0">
-                              {/* Multiplier pills */}
-                              <div
-                                role="group"
-                                aria-label={`Multiplier for ${match.home_team} vs ${match.away_team}`}
-                                className="inline-flex items-center rounded-md border border-border bg-slate-100 p-0.5 text-[10px]"
-                              >
-                                {[1, 2, 3].map((multVal) => (
-                                  <button
-                                    key={multVal}
-                                    type="button"
-                                    onClick={() =>
-                                      updateMatchMutation.mutate({
-                                        matchId: match.id,
-                                        payload: { multiplier: multVal },
-                                      })
-                                    }
-                                    className={cn(
-                                      "px-1.5 py-0.5 rounded font-mono font-bold transition-colors",
-                                      Number(match.multiplier || 1) === multVal
-                                        ? multVal > 1
-                                          ? "bg-amber-500 text-white"
-                                          : "bg-white text-slate-900 shadow-xs"
-                                        : "text-slate-500 hover:text-slate-900",
-                                    )}
-                                  >
-                                    {multVal}x
-                                  </button>
-                                ))}
-                              </div>
-
-                              {/* Prediction coverage & Per-Match Autofill */}
+                            {/* Row Line 2: Source Meta + Admin Controls */}
+                            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                               <span
                                 className={cn(
-                                  "px-2 py-0.5 rounded text-[10px] font-mono font-bold border",
-                                  missingCount === 0
-                                    ? "bg-emerald-50 text-emerald-700 border-emerald-200"
-                                    : "bg-amber-50 text-amber-800 border-amber-200",
+                                  "px-2 py-0.5 rounded text-[10px] font-bold font-mono border",
+                                  match.is_manual
+                                    ? "bg-indigo-50 text-indigo-700 border-indigo-200"
+                                    : "bg-slate-100 text-slate-600 border-slate-200",
                                 )}
-                                title="Players with predictions for this match"
                               >
-                                {match.prediction_count}/{match.total_players}{" "}
-                                preds
+                                {match.is_manual
+                                  ? "Manual Match"
+                                  : `${match.competition_alias || "Mackolik"} · Wk ${match.fixture_week}`}
                               </span>
 
-                              {missingCount > 0 && (
-                                <AutofillPopover
-                                  compact
-                                  label="Autofill"
-                                  missingInfo={`Fills ${missingCount} missing player(s) for ${match.home_team} vs ${match.away_team}.`}
-                                  isPending={autofillMutation.isPending}
-                                  onConfirm={(h, a) =>
-                                    autofillMutation.mutateAsync({
-                                      match_id: match.id,
-                                      home_pred: h,
-                                      away_pred: a,
-                                    })
-                                  }
-                                />
-                              )}
-
-                              {match.is_manual && (
-                                <LinkScrapedMatchPopover
-                                  leagueId={id}
-                                  manualMatch={match}
-                                  onLink={(manualId, targetId) =>
-                                    linkManualMutation.mutate({
-                                      manualId,
-                                      targetId,
-                                    })
-                                  }
-                                />
-                              )}
-
-                              {match.is_manual ? (
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    if (
-                                      window.confirm(
-                                        `Delete manual match "${match.home_team} vs ${match.away_team}" and its predictions?`,
-                                      )
-                                    ) {
-                                      deleteManualMutation.mutate(match.id);
-                                    }
-                                  }}
-                                  className="p-1.5 text-rose-600 hover:bg-rose-50 rounded"
-                                  title="Delete manual match"
-                                  aria-label={`Delete manual match ${match.home_team} vs ${match.away_team}`}
+                              <div className="flex flex-wrap items-center gap-2">
+                                {/* Multiplier pills */}
+                                <div
+                                  role="group"
+                                  aria-label={`Multiplier for ${match.home_team} vs ${match.away_team}`}
+                                  className="inline-flex items-center rounded-md border border-slate-200 bg-slate-100 p-0.5 text-[10px]"
                                 >
-                                  <Trash2 className="w-3.5 h-3.5" />
-                                </button>
-                              ) : (
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    if (
-                                      window.confirm(
-                                        `Unassign "${match.home_team} vs ${match.away_team}" from Gameweek ${gw.week_num}?`,
-                                      )
-                                    ) {
-                                      updateMatchMutation.mutate({
-                                        matchId: match.id,
-                                        payload: { clear_scored_week: true },
-                                      });
-                                    }
-                                  }}
-                                  className="text-[11px] text-slate-500 hover:text-rose-600 px-1.5 py-0.5 rounded hover:bg-rose-50 font-medium"
-                                  title="Remove from this Gameweek"
+                                  {[1, 2, 3].map((multVal) => (
+                                    <button
+                                      key={multVal}
+                                      type="button"
+                                      onClick={() =>
+                                        updateMatchMutation.mutate({
+                                          matchId: match.id,
+                                          payload: { multiplier: multVal },
+                                        })
+                                      }
+                                      className={cn(
+                                        "px-2 py-0.5 rounded font-mono font-bold transition-colors",
+                                        Number(match.multiplier || 1) ===
+                                          multVal
+                                          ? multVal > 1
+                                            ? "bg-amber-500 text-white shadow-sm"
+                                            : "bg-white text-slate-900 shadow-sm"
+                                          : "text-slate-500 hover:text-slate-900",
+                                      )}
+                                    >
+                                      {multVal}x
+                                    </button>
+                                  ))}
+                                </div>
+
+                                <span
+                                  className={cn(
+                                    "px-2 py-0.5 rounded text-[10px] font-mono font-bold border",
+                                    missingCount === 0
+                                      ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                                      : "bg-amber-50 text-amber-800 border-amber-200",
+                                  )}
                                 >
-                                  Unassign
-                                </button>
-                              )}
+                                  {match.prediction_count}/{match.total_players}{" "}
+                                  preds
+                                </span>
+
+                                {missingCount > 0 && (
+                                  <AutofillPopover
+                                    compact
+                                    label="Autofill"
+                                    missingInfo={`Fills ${missingCount} missing player(s) for ${match.home_team} vs ${match.away_team}.`}
+                                    isPending={autofillMutation.isPending}
+                                    onConfirm={(h, a) =>
+                                      autofillMutation.mutateAsync({
+                                        match_id: match.id,
+                                        home_pred: h,
+                                        away_pred: a,
+                                      })
+                                    }
+                                  />
+                                )}
+
+                                {match.is_manual && (
+                                  <LinkScrapedMatchPopover
+                                    leagueId={id}
+                                    manualMatch={match}
+                                    onLink={(manualId, targetId) =>
+                                      linkManualMutation.mutate({
+                                        manualId,
+                                        targetId,
+                                      })
+                                    }
+                                  />
+                                )}
+
+                                {match.is_manual ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      if (
+                                        window.confirm(
+                                          `Delete manual match "${match.home_team} vs ${match.away_team}" and its predictions?`,
+                                        )
+                                      ) {
+                                        deleteManualMutation.mutate(match.id);
+                                      }
+                                    }}
+                                    className="p-1 text-rose-600 hover:bg-rose-50 rounded"
+                                    title="Delete manual match"
+                                    aria-label={`Delete manual match ${match.home_team} vs ${match.away_team}`}
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      if (
+                                        window.confirm(
+                                          `Unassign "${match.home_team} vs ${match.away_team}" from Gameweek ${gw.week_num}?`,
+                                        )
+                                      ) {
+                                        updateMatchMutation.mutate({
+                                          matchId: match.id,
+                                          payload: { clear_scored_week: true },
+                                        });
+                                      }
+                                    }}
+                                    className="text-[11px] text-slate-500 hover:text-rose-600 px-2 py-0.5 rounded hover:bg-rose-50 font-semibold"
+                                    title="Remove from this Gameweek"
+                                  >
+                                    Unassign
+                                  </button>
+                                )}
+                              </div>
                             </div>
                           </div>
                         );
@@ -1054,29 +1050,17 @@ function WeekOverview() {
                                     </span>
                                   </button>
                                 </CollapsibleTrigger>
-                                <CollapsibleContent className="divide-y divide-border border-t border-border bg-white">
+                                <CollapsibleContent className="divide-y divide-slate-200 border-t border-slate-200 bg-white">
                                   {week.matches.map((match) => (
                                     <div
                                       key={match.id}
-                                      className="py-2 px-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs hover:bg-slate-50/60"
+                                      className="py-2.5 px-4 grid grid-cols-1 sm:grid-cols-[1fr_auto_1fr_auto] items-center gap-2.5 text-xs hover:bg-slate-50/60"
                                     >
-                                      <div className="flex items-center gap-2 flex-1 min-w-0">
-                                        <span className="font-medium text-slate-800 truncate">
-                                          {match.home_team}{" "}
-                                          <span className="text-muted-foreground mx-1">
-                                            vs
-                                          </span>{" "}
-                                          {match.away_team}
-                                        </span>
-                                      </div>
+                                      <span className="sm:text-right font-semibold text-slate-800 break-words">
+                                        {match.home_team}
+                                      </span>
 
-                                      <div className="flex items-center gap-2 shrink-0">
-                                        {match.multiplier > 1 && (
-                                          <span className="px-1.5 py-0.5 rounded text-[10px] font-mono font-bold bg-amber-100 text-amber-800">
-                                            {match.multiplier}x
-                                          </span>
-                                        )}
-
+                                      <div className="flex justify-start sm:justify-center">
                                         <ScoreEditorPopover
                                           match={match}
                                           isPending={
@@ -1089,6 +1073,18 @@ function WeekOverview() {
                                             })
                                           }
                                         />
+                                      </div>
+
+                                      <span className="sm:text-left font-semibold text-slate-800 break-words">
+                                        {match.away_team}
+                                      </span>
+
+                                      <div className="flex items-center sm:justify-end gap-2 shrink-0">
+                                        {match.multiplier > 1 && (
+                                          <span className="px-1.5 py-0.5 rounded text-[10px] font-mono font-bold bg-amber-100 text-amber-800">
+                                            {match.multiplier}x
+                                          </span>
+                                        )}
 
                                         <AssignGameweekPopover
                                           match={match}

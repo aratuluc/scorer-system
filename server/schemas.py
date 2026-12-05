@@ -112,6 +112,8 @@ class DisplayPrediction(PredictionBase):
     away_score: Optional[int]
     points: int 
     scored_week: Optional[int] = None
+    multiplier: int = 1
+    is_locked: bool = True
 
     @model_validator(mode='before')
     @classmethod
@@ -121,7 +123,23 @@ class DisplayPrediction(PredictionBase):
         extracted_away_team = data.match.away_team
         extracted_home_score = data.match.home_score
         extracted_away_score = data.match.away_score
-        mult = data.match.multiplier
+        mult = data.match.multiplier or 1
+        locked = scoring.is_match_locked(data.match)
+
+        if not locked:
+            return {
+                "id": data.id,
+                "home_pred": None,
+                "away_pred": None,
+                "home_team": extracted_home_team,
+                "away_team": extracted_away_team,
+                "home_score": extracted_home_score,
+                "away_score": extracted_away_score,
+                "points": 0,
+                "scored_week": data.match.scored_week,
+                "multiplier": mult,
+                "is_locked": False,
+            }
 
         if extracted_home_score is None or extracted_away_score is None:
             calculated_points = 0
@@ -136,8 +154,10 @@ class DisplayPrediction(PredictionBase):
             "away_team": extracted_away_team,
             "home_score": extracted_home_score,
             "away_score": extracted_away_score,
-            "points": calculated_points*mult,
-            "scored_week": data.match.scored_week
+            "points": calculated_points * mult,
+            "scored_week": data.match.scored_week,
+            "multiplier": mult,
+            "is_locked": True,
         }
 
 #=== LINK ===
@@ -370,6 +390,137 @@ class AutofillRequest(BaseModel):
 class PlayerMergeRequest(BaseModel):
     target_player_id: int
     save_alias: bool = True
+
+#=== CUSTOM SCORE INPUT FORMS (PUBLIC & ADMIN) ===
+
+class PublicFormMatch(BaseModel):
+    id: int
+    home_team: str
+    away_team: str
+    kickoff_time: datetime
+    status: Status
+    home_score: Optional[int] = None
+    away_score: Optional[int] = None
+    multiplier: int = 1
+    competition_alias: Optional[str] = None
+    is_manual: bool = False
+    is_locked: bool = False
+    lock_reason: Optional[str] = None
+
+class PublicRosterEntry(BaseModel):
+    id: int
+    name: str
+    has_submitted: bool = False
+
+class PublicAliasEntry(BaseModel):
+    normalized_alias: str
+    player_id: int
+
+class PublicFormView(BaseModel):
+    slug: str
+    league_id: int
+    league_name: str
+    week_num: int
+    title: Optional[str] = None
+    is_open: bool
+    autofill_home: int = 4
+    autofill_away: int = 4
+    server_time: datetime
+    matches: List[PublicFormMatch]
+    roster: List[PublicRosterEntry]
+    aliases: List[PublicAliasEntry]
+
+class MatchScoreInput(BaseModel):
+    match_id: int
+    home_pred: int = Field(..., ge=0, le=30)
+    away_pred: int = Field(..., ge=0, le=30)
+
+class PublicFormSubmitRequest(BaseModel):
+    raw_name: str = Field(..., min_length=1, max_length=50)
+    mode: str  # "existing" | "new"
+    player_id: Optional[int] = None
+    predictions: List[MatchScoreInput] = []
+
+class ReceiptItem(BaseModel):
+    match_id: int
+    home_team: str
+    away_team: str
+    home_pred: int
+    away_pred: int
+    multiplier: int = 1
+    note: Optional[str] = None  # None | "preserved_previous" | "locked_autofill"
+
+class PublicFormSubmitReceipt(BaseModel):
+    status: str  # "saved" | "pending_approval"
+    player_name: str
+    league_id: int
+    league_name: str
+    week_num: int
+    items: List[ReceiptItem]
+
+class FormListItem(BaseModel):
+    id: int
+    league_id: int
+    week_num: int
+    slug: str
+    title: Optional[str] = None
+    is_open: bool
+    autofill_home: int
+    autofill_away: int
+    match_count: int = 0
+    submitted_count: int = 0
+    total_players: int = 0
+    pending_count: int = 0
+
+class FormBuilderMatchInput(BaseModel):
+    match_id: Optional[int] = None
+    manual_home: Optional[str] = None
+    manual_away: Optional[str] = None
+    manual_kickoff: Optional[datetime] = None
+    multiplier: int = 1
+
+class FormUpsertRequest(BaseModel):
+    title: Optional[str] = None
+    is_open: bool = True
+    autofill_home: int = Field(default=4, ge=0, le=20)
+    autofill_away: int = Field(default=4, ge=0, le=20)
+    matches: List[FormBuilderMatchInput]
+
+class FormStatusUpdateRequest(BaseModel):
+    is_open: Optional[bool] = None
+    regenerate_slug: bool = False
+    title: Optional[str] = None
+    autofill_home: Optional[int] = None
+    autofill_away: Optional[int] = None
+
+class AdminSubmittedPlayerInfo(BaseModel):
+    player_id: int
+    player_name: str
+    predicted_count: int
+    predictions: dict[int, str] = {}
+
+class AdminPendingSubmissionInfo(BaseModel):
+    id: int
+    raw_name: str
+    submitted_at: datetime
+    predictions: dict[int, str] = {}
+
+class AdminFormDetailResponse(BaseModel):
+    form: Optional[FormListItem] = None
+    week_num: int
+    matches: List[PublicFormMatch]
+    submitted_players: List[AdminSubmittedPlayerInfo]
+    missing_players: List[Player]
+    pending_submissions: List[AdminPendingSubmissionInfo]
+
+class ResolvePendingRequest(BaseModel):
+    action: str  # "create" | "map" | "reject"
+    player_id: Optional[int] = None
+    new_name: Optional[str] = None
+    save_alias: bool = True
+
+class AdminPlayerWeekPredictionsRequest(BaseModel):
+    predictions: List[MatchScoreInput]
 
 League.model_rebuild()
 Match.model_rebuild()
